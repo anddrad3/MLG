@@ -19,7 +19,7 @@ const schema = {
   }, required:['type','name','amount','date','installments','amountMode']
 };
 const operationSchema={type:'object',properties:{...schema.properties,action:{type:'string',enum:['add','update']},recurrence:{type:'object',properties:{kind:{type:'string',enum:['business_day']},day:{type:'integer'}},required:['kind','day']},changes:{type:'object',properties:{name:{type:'string'},amount:{type:'number'},date:{type:'string'}}}},required:['action','type','date']};
-schema.properties.operations={type:'array',items:operationSchema,maxItems:20};
+schema.properties.operations={type:'array',items:operationSchema};
 function rateLimit(key, count, interval = 60000) {
   const now = Date.now();
   if (limits.size > 5000) for (const [id, value] of limits) if (value.until < now) limits.delete(id);
