@@ -1,6 +1,18 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {createServer}=require('../server/index.cjs');
+test('batch AI output keeps independent months and business-day rules, strips extra fields and rejects privileged actions',async t=>{
+ let reply,received;const env={GEMINI_API_KEY:'TEST_ONLY_BATCH',AI_ACCESS_TOKEN:'test-batch-access-code-32-characters',PUBLIC_ORIGIN:'http://localhost'};
+ const server=createServer(env,async(_url,options)=>{received=JSON.parse(options.body);return {ok:true,json:async()=>({candidates:[{content:{parts:[{text:JSON.stringify(reply)}]}}]})};});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>{server.closeAllConnections();server.close();});
+ const base=`http://127.0.0.1:${server.address().port}`,post=(route,data,cookie)=>fetch(base+route,{method:'POST',headers:{Origin:env.PUBLIC_ORIGIN,'Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},body:JSON.stringify(data)});
+ const login=await post('/api/session',{accessCode:env.AI_ACCESS_TOKEN}),cookie=login.headers.get('set-cookie').split(';')[0];
+ reply={operations:[{action:'add',type:'entradas',name:'Salário fictício',amount:3000,date:'2026-11-01',installments:1,amountMode:'total',recurrence:{kind:'business_day',day:5}},{action:'add',type:'despesas',name:'Viagem fictícia',amount:200,date:'2026-12-01',installments:1,amountMode:'total'},{action:'update',type:'despesas',query:'Internet',date:'2026-11-01',changes:{amount:120,ownerId:'attacker'}}]};
+ const payload={text:'Recebo salário no 5º dia útil, gastei na viagem em dezembro e altere internet',referenceDate:'2026-11-01'};
+ const response=await post('/api/command',payload,cookie),body=await response.json();assert.equal(response.status,200);assert.equal(body.operations.length,3);assert.equal(body.operations[0].recurrence.day,5);assert.equal(body.operations[1].date,'2026-12-01');assert.deepEqual(body.operations[2].changes,{amount:120});assert.match(JSON.parse(received.contents[0].parts[0].text).today,/^\d{4}-\d{2}-\d{2}$/);
+ reply={operations:[{action:'admin'}]};assert.equal((await post('/api/command',payload,cookie)).status,422);
+ reply={action:'admin',type:'despesas',name:'Fraude',amount:1,date:'2026-11-01',installments:1,amountMode:'total'};assert.equal((await post('/api/command',payload,cookie)).status,422);
+});
 test('server protects secrets, requires authorization and validates upstream output',async t=>{
   let calls=0;
   const env={GEMINI_API_KEY:'TEST_ONLY_NOT_A_REAL_KEY',AI_ACCESS_TOKEN:'test-only-access-code-of-32-characters',PUBLIC_ORIGIN:'http://localhost'};

@@ -2,7 +2,9 @@
 
 **my life graphs** — organização pessoal com dados no navegador.
 
-MLG abre no cadastro local com nome, foto e senha. O módulo Financeiro oferece
+MLG abre na página inicial para exploração. Para editar ou usar a IA, a interface
+solicita login/cadastro em modal. Cada perfil local tem nome, foto, senha e
+PIN de 4 dígitos ou desenho de 4 a 9 pontos. O módulo Financeiro oferece
 entradas, despesas, recorrências, parcelas, calendário, calculadora, cofre,
 caixinhas, anotações, gráficos, importação/exportação e uma área de simulação.
 
@@ -16,7 +18,9 @@ reúne tabela e 12 cartões com entradas, saídas, pagos e pendentes, sem rolage
 A opção Mostrar lançamentos permite paginar os itens de cada mês. Selecione um mês para abrir
 seus lançamentos. O card de simulação mantém todas as ações sem rolagem própria.
 A IA permanece em uma cápsula flutuante: respostas se expandem acima dela,
-sem reservar um rodapé. Confirmações ficam abertas até confirmar ou cancelar.
+com espaço transparente reservado para o compositor e a navegação móvel.
+Respostas recolhem após seis segundos, exceto quando abertas manualmente.
+Confirmações ficam abertas até confirmar ou cancelar.
 Os temas claro/escuro e a preferência por movimento reduzido são respeitados.
 
 ## Executar
@@ -69,9 +73,20 @@ existentes, sem copiar nem apagar seu histórico. Excluir ou exportar um perfil
 afeta apenas seus próprios dados. Não existe sincronização entre dispositivos.
 Limpar os dados do site apaga todos os perfis locais.
 
-O Financeiro sempre pede senha ao entrar e abre em Visão geral. Sair da aba
-bloqueia imediatamente o acesso, além do bloqueio por inatividade. A senha não
-tem recuperação: a tela explica como excluir apenas o perfil esquecido.
+O Financeiro de um perfil autenticado pede PIN/desenho ao entrar e abre em
+Visão geral. Perfis antigos sem PIN podem configurá-lo em Meu perfil → Acesso
+rápido; até então usam a senha original. O bloqueio automático ocorre somente
+por inatividade: trocar de aba não bloqueia imediatamente. Voltar à página
+inicial não pede PIN. A senha não tem recuperação por e-mail.
+
+Novas senhas exigem 8 a 128 caracteres, maiúscula, minúscula, número e símbolo,
+sem sequências alfabéticas/numéricas ascendentes ou descendentes de três
+caracteres. O cadastro mostra força e oferece senha aleatória. Senhas existentes
+continuam válidas. O PIN tem derivação e sal separados, com pausa local após
+cinco erros. Essa pausa pode ser contornada por quem controla o navegador.
+
+O seletor local reúne 3.781 emojis Unicode 16; os nomes de busca são em inglês.
+Emoji e mensagem aparecem no mesmo balão. Sem ambos, nenhum balão é mostrado.
 
 Em Configurações, **Baixar planilha modelo** gera dois anos completos no modelo
 Andrade, somente com dados fictícios. O download não modifica as finanças atuais.
@@ -130,7 +145,12 @@ local com a opção **Baixar backup** do perfil antes de limpar o navegador.
 
 Comandos sem mês usam o mês aberto no Financeiro. A IA aceita expressões como
 “gastei 30 no mercado”, “recebi 100” e “entrou 50 a mais”; datas explícitas têm
-prioridade. A interpretação é exibida para revisão antes de criar lançamentos.
+prioridade. Pedidos com até 20 operações podem incluir lançamentos em meses
+diferentes e alterações por descrição exata ou seleção atual. Descrições
+ambíguas são rejeitadas. Uma mensagem é confirmada e desfeita como conjunto.
+“Todo 5º dia útil recebo meu salário de 3000” cria uma regra mensal contínua.
+Dias úteis consideram segunda a sexta, sem calendário de feriados.
+A interpretação é exibida para revisão antes de criar lançamentos.
 
 Defina `GEMINI_API_KEY`, `GEMINI_MODEL`, `AI_PUBLIC_ENABLED` e `PUBLIC_ORIGIN`
 no ambiente do servidor. Veja [implantação no alwaysdata](docs/alwaysdata.md).
@@ -163,8 +183,8 @@ pelo backend para transcrição e interpretação, usando a mesma chave e cota
 dos comandos escritos. O restante das finanças não é enviado ao modelo.
 
 Na opção **Mesa de trabalho**, as contas do mês, as notas e a calculadora
-ficam lado a lado em telas grandes; no celular, os painéis ficam empilhados.
-A escolha da visualização é salva no navegador. Para usar o teclado da
+ficam lado a lado em telas grandes; no celular, a navegação inferior alterna
+entre contas, notas e calculadora. O Financeiro inicia em Visão geral. Para usar o teclado da
 calculadora, clique nela; escrever nas notas não aciona os cálculos.
 
 ## Segurança e limites
@@ -174,6 +194,13 @@ da interface, mas não cifra as finanças: quem controla o navegador ou seus
 arquivos pode acessar ou modificar os dados. Não se deve chamar isso de conta
 remota ou autenticação segura de múltiplos usuários. A chave Gemini, por outro
 lado, permanece exclusivamente no backend.
+
+A auditoria e seus limites estão em [Segurança](docs/security-audit-2026-11-30.md).
+Não existe banco de dados, administração de usuários remotos ou pagamentos
+no MLG. RLS e MFA de contas remotas não foram implementados: exigem outra
+arquitetura de identidade. PIN/desenho local não é segundo fator. O proxy
+público de IA mantém sessões anônimas; a exigência de cadastro para utilizá-lo
+é uma regra da interface, não uma autorização de identidade no backend.
 
 O projeto conserva módulos demonstrativos do portal original. Recursos sociais
 e demais aplicativos ainda não têm um serviço remoto implementado.

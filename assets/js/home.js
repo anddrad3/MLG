@@ -137,7 +137,7 @@ document.addEventListener('DOMContentLoaded', async () => {
               <div class="flex items-center gap-4">
                   <div id="profile-pic-container" class="profile-picture-container">
                       <div class="profile-picture-border"></div>
-                      <img src="${userProfile.profilePic}" alt="Foto de ${userProfile.name.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}" class="profile-picture" loading="lazy">
+                      <img src="${String(userProfile.profilePic).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]))}" alt="Foto de ${userProfile.name.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}" class="profile-picture" loading="lazy">
                       <div class="profile-picture-overlay"><i data-lucide="pencil" style="color:white;width:24px;height:24px;"></i></div>
                   </div>
                   <div class="profile-info">
@@ -159,8 +159,8 @@ document.addEventListener('DOMContentLoaded', async () => {
           </div>`;
           elements.pageContentWrapper.insertAdjacentHTML('afterbegin', headerHTML);
           elements.profilePicContainer = document.getElementById('profile-pic-container');
-          if(MLGAccount.profile.emoji){const emoji=document.createElement('span');emoji.className='mlg-avatar-emoji';emoji.textContent=MLGAccount.profile.emoji;elements.profilePicContainer.append(emoji);}
-          if(MLGAccount.profile.message){const message=document.createElement('p');message.className='mlg-status-message';message.textContent=MLGAccount.profile.message;document.querySelector('.profile-info').append(message);}
+          if(MLGAccount.profile.emoji||MLGAccount.profile.message){const emoji=document.createElement('span');emoji.className='mlg-avatar-emoji';emoji.textContent=[MLGAccount.profile.emoji,MLGAccount.profile.message].filter(Boolean).join(' ');if(MLGAccount.profile.message)emoji.classList.add('has-message');elements.profilePicContainer.append(emoji);}
+
           elements.friendsBtn = document.getElementById('friends-btn');
           elements.profileBioContainer = document.getElementById('profile-bio-container');
           elements.profileBioText = document.getElementById('profile-bio-text');

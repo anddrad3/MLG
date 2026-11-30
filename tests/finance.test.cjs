@@ -9,7 +9,7 @@ async function app(t,state){
   const dom=new JSDOM(html,{url:'http://localhost/financeiro/',runScripts:'outside-only',pretendToBeVisual:true});
   t.after(()=>dom.window.close());
   const w=dom.window;
-  w.MLGVault=require('../assets/js/vault.js');w.MLGDomain=domain;w.XLSX=XLSX;w.MLGAccount={ready:Promise.resolve(),unlock:async()=>true,renderBadge:()=>{}};
+  w.MLGOperations=require('../assets/js/operations.js');w.MLGVault=require('../assets/js/vault.js');w.MLGDomain=domain;w.XLSX=XLSX;w.MLGAccount={ready:Promise.resolve(),unlock:async()=>true,renderBadge:()=>{}};
   w.HTMLElement.prototype.scrollIntoView=()=>{};
   w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
   w.HTMLDialogElement.prototype.close=function(){this.open=false;};
@@ -130,9 +130,10 @@ test('calculator keyboard and paid sorting work without paginated lists',async t
  card.dispatchEvent(new a.w.KeyboardEvent('keydown',{key:'Delete',bubbles:true,cancelable:true}));assert.equal(a.$('delete-item-modal').classList.contains('hidden'),false);a.click('delete-item-confirm-btn');assert.equal(a.state().financialData['2026-10'].despesas.length,0);
 });
 test('private reference imports exact counts without totals, placeholders or repeated rows',{skip:!process.env.MLG_REFERENCE_WORKBOOK},async t=>{
+ // Reference changed on 2026-11-30; baseline HEAD and current import both yield 271 incomes, 1452 expenses and 38 notes.
  const a=await app(t),workbook=XLSX.read(fs.readFileSync(process.env.MLG_REFERENCE_WORKBOOK));
  await importWorkbook(a,workbook);await importWorkbook(a,workbook);
- const months=Object.values(a.state().financialData);assert.equal(months.reduce((n,m)=>n+m.entradas.length,0),271);assert.equal(months.reduce((n,m)=>n+m.despesas.length,0),1454);assert.equal(a.w.MLGFinance.exportNotes().length-1,37);
+ const months=Object.values(a.state().financialData);assert.equal(months.reduce((n,m)=>n+m.entradas.length,0),271);assert.equal(months.reduce((n,m)=>n+m.despesas.length,0),1452);assert.equal(a.w.MLGFinance.exportNotes().length-1,38);
 });
 test('currency input retains Brazilian cents across repeated blur',async t=>{
   const a=await app(t),field=a.$('sobras-cofre-input');field.value='1.234,56';
@@ -259,4 +260,32 @@ test('selection clears with Escape or right click outside and opening finance de
  a.w.document.body.dispatchEvent(new a.w.MouseEvent('contextmenu',{bubbles:true,cancelable:true}));assert.equal(card.getAttribute('aria-selected'),'false');
  a.w.localStorage.setItem('mlg.financeView','desk');a.w.eval(fs.readFileSync('assets/js/workspace.js','utf8'));
  assert.equal(a.w.document.querySelector('[data-view=overview]').getAttribute('aria-pressed'),'true');assert.equal(a.w.document.body.classList.contains('mlg-desk'),false);
+});
+
+
+test('AI batch spans months, updates exact matches, rejects ambiguity atomically and supports undo',async t=>{
+ const a=await app(t);a.w.MLGFinance.applyOperations([{...command('despesas',20),action:'add',name:'Mercado'},{...command('entradas',40),action:'add',date:'2026-12-05',name:'Extra'}]);
+ assert.equal(a.state().financialData['2026-10'].despesas[0].valor,20);assert.equal(a.state().financialData['2026-11'].entradas[0].valor,40);
+ a.w.MLGFinance.applyOperations([{action:'update',type:'despesas',query:'Mercado',date:'2026-11-01',changes:{amount:35}}]);assert.equal(a.state().financialData['2026-10'].despesas[0].valor,35);
+ const before=a.w.localStorage.getItem('financialControlState');assert.throws(()=>a.w.MLGFinance.applyOperations([{...command('despesas',99),action:'add'},{action:'update',type:'despesas',query:'Não existe',date:'2026-11-01',changes:{amount:1}}]));assert.equal(a.w.localStorage.getItem('financialControlState'),before);
+ a.w.document.body.dispatchEvent(new a.w.KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true}));assert.equal(a.state().financialData['2026-10'].despesas[0].valor,20);
+});
+test('AI business-day salary creates a continuous monthly series',async t=>{const a=await app(t);a.w.MLGFinance.applyOperations([{...command('entradas',2500),action:'add',name:'Salário',recurrence:{kind:'business_day',day:5}}]);const s=a.state();assert.equal(s.recurringSeries.length,1);assert.equal(s.recurringSeries[0].schedule.businessDay,5);assert.equal(s.recurringSeries[0].endMode,'continuous');assert.equal(s.financialData['2026-10'].entradas[0].data,'2026-11-06');});
+test('Ainda não import selects the hourglass',async t=>{const a=await app(t);await importRows(a,[['Tipo','Descrição','Valor','Data','Mês','Ano','Status'],['despesas','Conta futura',20,'2026-11-05',11,2026,'Ainda não']]);assert.ok(a.w.document.querySelector('.item-status-icon.is-active'));});
+
+test('guest mutations are blocked at the financial API as well as the interface',async t=>{
+ const a=await app(t);a.w.MLGAccount.isGuest=true;const before=a.w.localStorage.getItem('financialControlState');
+ assert.throws(()=>a.w.MLGFinance.addCommand(command('entradas',10)),/Entre/);assert.throws(()=>a.w.MLGFinance.addNote('Teste'),/Entre/);assert.throws(()=>a.w.MLGFinance.applyOperations([command('entradas',10)]),/conta/);assert.equal(a.w.localStorage.getItem('financialControlState'),before);
+});
+test('stored image attributes and names cannot create executable markup',async t=>{
+ const a=await app(t,{currentDate:new Date(2026,10,1).getTime(),financialData:{'2026-10':{entradas:[],despesas:[{id:9,nome:'<img src=x onerror=alert(1)>',valor:10,data:'2026-11-02',foto:'x" onerror="alert(1)',pago:false}]}}});
+ assert.equal(a.w.document.querySelector('[onerror]'),null);assert.match(a.w.document.querySelector('.item-entry-card').textContent,/<img/);
+});
+test('a batch cannot move the same item twice and duplicate it across months',async t=>{
+ const a=await app(t);a.w.MLGFinance.addCommand(command('despesas',10));const before=a.w.localStorage.getItem('financialControlState');const op={action:'update',type:'despesas',query:'Conta teste',date:'2026-11-01',changes:{date:'2026-12-01'}};
+ assert.throws(()=>a.w.MLGFinance.applyOperations([op,{...op,changes:{date:'2027-01-01'}}]),/apenas uma vez/);assert.equal(a.w.localStorage.getItem('financialControlState'),before);
+});
+test('chat reset stays collapsed and manual opening pins responses',async t=>{
+ const a=await app(t);a.w.MLGVoice={attach:()=>({isActive:()=>false})};a.w.eval(fs.readFileSync('assets/js/assistant.js','utf8'));const response=a.$('mlg-chat-response');assert.equal(response.hidden,true);
+ a.w.dispatchEvent(new a.w.Event('mlg-finance-reset'));await new Promise(r=>setImmediate(r));assert.equal(response.hidden,true);a.w.document.querySelector('[data-chat-toggle]').click();assert.equal(response.hidden,false);a.w.document.querySelector('[data-chat-close]').click();assert.equal(response.hidden,true);
 });

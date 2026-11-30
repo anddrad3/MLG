@@ -921,7 +921,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     ${checkboxHTML}
                     ${scheduleButtonHTML}
                     <button data-action="view-image" class="action-button w-11 h-11 bg-white/80 dark:bg-zinc-800 rounded-xl border border-gray-200 dark:border-zinc-700 flex items-center justify-center font-bold text-gray-500 dark:text-zinc-400 text-xl flex-shrink-0 mt-1">
-                        ${item.foto ? `<img src="${item.foto}" class="w-full h-full object-cover rounded-md">` : '?'}
+                        ${item.foto ? `<img src="${escapeHtml(item.foto)}" class="w-full h-full object-cover rounded-md">` : '?'}
                     </button>
                     <div class="item-entry-main">
                         <div class="flex-grow min-w-0">
@@ -1573,7 +1573,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     ];
 
                     div.innerHTML = `
-                        <img src="${caixinha.foto || 'https://placehold.co/64x64/e2e8f0/64748b?text=Foto'}" class="w-16 h-16 rounded-full object-cover border-2 border-gray-200 dark:border-zinc-700">
+                        <img src="${escapeHtml(caixinha.foto || 'https://placehold.co/64x64/e2e8f0/64748b?text=Foto')}" class="w-16 h-16 rounded-full object-cover border-2 border-gray-200 dark:border-zinc-700">
                         <div class="flex-grow">
                             <h4 class="font-bold text-lg text-gray-800 dark:text-zinc-100">${escapeHtml(caixinha.nome)}</h4>
                             <p class="text-sm text-gray-500 dark:text-zinc-400">${dataInicio ? `De: ${dataInicio}` : ''} ${dataTermino ? `Até: ${dataTermino}` : ''}</p>
@@ -7367,12 +7367,25 @@ document.addEventListener('DOMContentLoaded', async () => {
                 getYear(year){return Array.from({length:12},(_,month)=>({month,metrics:getMonthMetrics(`${year}-${month}`),data:getMonthDataSnapshot(`${year}-${month}`)}));},
                 goTo(date){const next=parseDateOnly(date);if(!next||!Number.isFinite(+next))throw Error('Data inválida.');currentDate=new Date(next.getFullYear(),next.getMonth(),1);updateAllUI();},
                 search(query){if(isDataLocked)throw Error('Revele os dados pelo ícone de privacidade antes de pesquisar.');globalSearchInput.value=String(query).slice(0,200);openSearchPanel(document.getElementById('mlg-ai'));},
-                addNote(text){if(isEditLocked)throw Error('Edição trancada.');const data=ensureMonthData(getMonthKey(currentDate));pushUndoSnapshot('anotação por chat');data.geralAnotacao=[data.geralAnotacao,String(text).slice(0,2000)].filter(Boolean).join('\n');updateAllUI();},
+                addNote(text){if(window.MLGAccount?.isGuest)throw Error('Entre no MLG para salvar.');if(isEditLocked)throw Error('Edição trancada.');const data=ensureMonthData(getMonthKey(currentDate));pushUndoSnapshot('anotação por chat');data.geralAnotacao=[data.geralAnotacao,String(text).slice(0,2000)].filter(Boolean).join('\n');updateAllUI();},
                 dockCalculator(docked,container){calculatorDocked=docked;modalStack=modalStack.filter(m=>m.element!==calculatorWindow);document.body.classList.toggle("modal-open",modalStack.length>0);document.body.classList.remove("calculator-only");container.append(calculatorWindow);calculatorWindow.classList.toggle("hidden",!docked);calculatorWindow.classList.toggle("is-docked",docked);saveState();},
                 getDate: () => formatDateOnly(currentDate),
                 exportRows: () => buildPortableExportRows(),
                 exportNotes: () => buildPortableNoteRows(),
+                applyOperations(raw,photo=''){
+                    if(MLGAccount.isGuest)throw Error('Crie uma conta para salvar.');if(isEditLocked)throw Error('Edição trancada.');
+                    const edited=new Set(),operations=MLGOperations.validate(raw),plans=operations.map(op=>{
+                        if(op.action==='update'){const date=parseDateOnly(op.date),key=getMonthKey(date),items=ensureMonthData(key)[op.type],query=MLGDomain.normalize(op.query);const selected=document.querySelector('.item-entry-card.is-selected');const matches=/^(esse|essa|este|esta|selecionado|selecionada)$/.test(query)?items.filter(i=>String(i.id)===selected?.dataset.id):items.filter(i=>MLGDomain.normalize(i.nome)===query);if(matches.length!==1)throw Error('Encontrei '+matches.length+' itens para “'+op.query+'”. Use a descrição exata ou selecione um item.');if(isDateEditLocked(date)||op.changes.date&&isDateEditLocked(parseDateOnly(op.changes.date)))throw Error('Uma planilha está trancada.');const identity=op.type+':'+matches[0].id;if(edited.has(identity))throw Error('Altere cada lançamento apenas uma vez por mensagem.');edited.add(identity);return{op,key,item:matches[0]};}
+                        const rows=MLGDomain.installments(op);if(rows.some(row=>isDateEditLocked(parseDateOnly(row.data))))throw Error('Uma planilha está trancada.');if(op.recurrence&&editLockRanges.length)throw Error('Desative a trava de edição antes de criar uma recorrência.');return{op,rows};
+                    });
+                    pushUndoSnapshot('operações por IA');
+                    plans.forEach(({op,rows,key,item})=>{if(item){if(op.changes.name)item.nome=op.changes.name;if(op.changes.amount)item.valor=op.changes.amount;if(op.changes.date){const target=getMonthKey(parseDateOnly(op.changes.date));item.data=op.changes.date;if(target!==key){financialData[key][op.type]=financialData[key][op.type].filter(i=>i!==item);ensureMonthData(target)[op.type].push(item);}}return;}
+                        if(op.recurrence){const date=parseDateOnly(op.date),anchor=getNthBusinessDayOfMonth(date.getFullYear(),date.getMonth(),op.recurrence.day);saveSeriesFromEditor(op.type,op.name,op.amount,formatDateOnly(anchor),null,{mode:'continuous',kind:'business_day',interval:1,businessDay:op.recurrence.day,monthlyPosition:'anchor_date'},anchor);return;}
+                        rows.forEach(row=>{const entry=createStandaloneItem(row.type,row);Object.assign(entry,{occurrenceIndex:row.occurrenceIndex,occurrenceTotal:row.occurrenceTotal});if(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(photo)&&photo.length<700000)entry.foto=photo;ensureMonthData(row.monthKey)[row.type].push(entry);});
+                    });updateAllUI();showToast(operations.length+' operação(ões) salva(s). Ctrl+Z desfaz.');
+                },
                 addCommand(raw,photo='') {
+                    if(window.MLGAccount?.isGuest)throw Error('Entre no MLG para salvar.');
                     if (isEditLocked) throw new Error('Edição trancada.');
                     const rows = MLGDomain.installments(raw);
                     if (rows.some(row => isDateEditLocked(parseDateOnly(row.data)))) throw new Error('Uma das parcelas está em um mês trancado.');

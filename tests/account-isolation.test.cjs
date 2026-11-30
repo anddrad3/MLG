@@ -19,7 +19,7 @@ async function account(t,{finance=false,legacy=false}={}){
   w.sessionStorage.setItem('mlg.unlocked',A.salt);w.sessionStorage.setItem('mlg.lastActive',String(Date.now()));
   if(!legacy)w.sessionStorage.setItem('mlg.activeProfile',A.id);
   await new Promise(resolve=>w.document.readyState==='loading'?w.document.addEventListener('DOMContentLoaded',resolve,{once:true}):resolve());
-  ['storage','profile','account'].forEach(name=>w.eval(fs.readFileSync('assets/js/'+name+'.js','utf8')));
+  ['storage','credentials','pattern','profile','account'].forEach(name=>w.eval(fs.readFileSync('assets/js/'+name+'.js','utf8')));
   if(!finance)await w.MLGAccount.ready;
   return {w,registry:()=>JSON.parse(w.localStorage.getItem('mlg.accounts.v2')),setHidden(value){hidden=value;w.document.dispatchEvent(new w.Event('visibilitychange'));},async submit(password=PASSWORD){const form=w.document.querySelector('.mlg-auth-gate form');form.elements.password.value=password;await form.onsubmit({preventDefault(){}});}};
 }
@@ -39,22 +39,19 @@ test('per-profile adapter isolates financial data and notes and rejects writes a
   assert.equal(w.localStorage.getItem('financialControlState'),before);assert.equal(w.localStorage.getItem('mlg.user.'+B.id+'.financialControlState'),null);
   assert.throws(()=>b.setItem('financialControlState','resurrected'),/removido/);
 });
-test('finance always authenticates on entry and locks immediately when hidden until password succeeds',async t=>{
-  const a=await account(t,{finance:true}),w=a.w;
-  assert.equal(w.sessionStorage.getItem('mlg.unlocked'),null);assert.ok(w.document.querySelector('.mlg-auth-gate'));
-  await a.submit();await w.MLGAccount.ready;assert.equal(w.document.documentElement.classList.contains('mlg-locked'),false);
-  a.setHidden(true);assert.equal(w.sessionStorage.getItem('mlg.unlocked'),null);assert.equal(w.document.documentElement.classList.contains('mlg-locked'),true);
-  a.setHidden(false);assert.ok(w.document.querySelector('.mlg-auth-gate'));await a.submit('wrong');assert.equal(w.document.documentElement.classList.contains('mlg-locked'),true);
-  await a.submit();assert.equal(w.document.documentElement.classList.contains('mlg-locked'),false);
+test('finance authenticates on entry but switching tabs only checks actual inactivity',async t=>{
+ const a=await account(t,{finance:true}),w=a.w;assert.equal(w.sessionStorage.getItem('mlg.unlocked'),null);await a.submit();await w.MLGAccount.ready;
+ a.setHidden(true);a.setHidden(false);assert.equal(w.document.documentElement.classList.contains('mlg-locked'),false);
+ w.sessionStorage.setItem('mlg.lastActive',String(Date.now()-16*60000));a.setHidden(false);assert.equal(w.document.documentElement.classList.contains('mlg-locked'),true);await a.submit();
 });
 test('a password verification started before leaving the tab cannot unlock on completion',async t=>{
   const a=await account(t,{finance:true}),w=a.w,pending=a.submit();a.setHidden(true);await pending;
   assert.equal(w.sessionStorage.getItem('mlg.unlocked'),null);assert.equal(w.document.documentElement.classList.contains('mlg-locked'),true);
   a.setHidden(false);await a.submit();await w.MLGAccount.ready;assert.equal(w.document.documentElement.classList.contains('mlg-locked'),false);
 });
-test('password change in progress is rejected when the finance tab is hidden',async t=>{
+test('password change in progress is rejected after an explicit session lock',async t=>{
   const a=await account(t,{finance:true}),w=a.w;await a.submit();await w.MLGAccount.ready;
-  const oldHash=w.MLGAccount.profile.passwordHash,pending=w.MLGAccount.updateProfile({name:'Alterado'},PASSWORD,'NewFictionalTest!');a.setHidden(true);
+  const oldHash=w.MLGAccount.profile.passwordHash,pending=w.MLGAccount.updateProfile({name:'Alterado'},PASSWORD,'NewFictionalTest7!');w.MLGAccount.lock();
   await assert.rejects(pending,/bloqueada/);assert.equal(w.MLGAccount.profile.passwordHash,oldHash);assert.equal(w.MLGAccount.profile.name,A.name);
 });
 test('an unrelated profile update does not switch active data and a current password change locks the session',async t=>{

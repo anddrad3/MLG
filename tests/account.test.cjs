@@ -4,11 +4,11 @@ async function account(t){
  Object.defineProperty(w,'crypto',{value:crypto.webcrypto});w.TextEncoder=TextEncoder;w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};
  const salt=crypto.randomBytes(16),profile={name:'Teste',photo:'',presence:'online',idleMinutes:1,salt:salt.toString('base64'),passwordHash:crypto.pbkdf2Sync('OriginalTest!',salt,310000,32,'sha256').toString('base64')};
  w.localStorage.setItem('mlg.account.v1',JSON.stringify(profile));w.localStorage.setItem('financialControlState','{"unchanged":true}');w.sessionStorage.setItem('mlg.unlocked',profile.salt);w.sessionStorage.setItem('mlg.lastActive',String(Date.now()));
- w.eval(fs.readFileSync('assets/js/storage.js','utf8'));w.eval(fs.readFileSync('assets/js/profile.js','utf8'));w.eval(fs.readFileSync('assets/js/account.js','utf8'));await w.MLGAccount.ready;return w;
+ w.eval(fs.readFileSync('assets/js/credentials.js','utf8'));w.eval(fs.readFileSync('assets/js/pattern.js','utf8'));w.eval(fs.readFileSync('assets/js/storage.js','utf8'));w.eval(fs.readFileSync('assets/js/profile.js','utf8'));w.eval(fs.readFileSync('assets/js/account.js','utf8'));await w.MLGAccount.ready;return w;
 }
 test('profile and password change preserve financial cache and reject incorrect current password',async t=>{
- const w=await account(t);await assert.rejects(w.MLGAccount.updateProfile({name:'Novo'},'wrong','NewTestPassword!'),/incorreta/);assert.equal(w.MLGAccount.profile.name,'Teste');
- const oldHash=w.MLGAccount.profile.passwordHash;await w.MLGAccount.updateProfile({name:'Novo',presence:'busy'},'OriginalTest!','NewTestPassword!');assert.notEqual(w.MLGAccount.profile.passwordHash,oldHash);assert.equal(w.MLGAccount.profile.name,'Novo');assert.equal(w.localStorage.getItem('financialControlState'),'{"unchanged":true}');
+ const w=await account(t);await assert.rejects(w.MLGAccount.updateProfile({name:'Novo'},'wrong','NewTestPassword7!'),/incorreta/);assert.equal(w.MLGAccount.profile.name,'Teste');
+ const oldHash=w.MLGAccount.profile.passwordHash;await w.MLGAccount.updateProfile({name:'Novo',presence:'busy'},'OriginalTest!','NewTestPassword7!');assert.notEqual(w.MLGAccount.profile.passwordHash,oldHash);assert.equal(w.MLGAccount.profile.name,'Novo');assert.equal(w.localStorage.getItem('financialControlState'),'{"unchanged":true}');
  const badge=w.document.createElement('button');w.MLGAccount.renderBadge(badge);assert.match(badge.style.getPropertyValue('--presence'),/#/);assert.match(badge.textContent,/Novo/);
 });
 test('expired session hides app and requires existing password; closing profile permits reopening',async t=>{

@@ -6,10 +6,10 @@
   const $=s=>panel.querySelector(s),form=$('form'),input=$('textarea'),status=$('[role=status]'),review=$('.mlg-ai-review'),send=$('[data-send]'),mic=$('[data-mic]'),imagePreview=$('.mlg-chat-attachment');
   const response=$('.mlg-chat-response'),chatToggle=$('[data-chat-toggle]');
   function showResponse(open){if(!open&&!review.hidden)return;response.hidden=!open;chatToggle.setAttribute('aria-expanded',String(open));chatToggle.setAttribute('aria-label',open?'Recolher conversa com a IA':'Mostrar conversa com a IA');}
-  chatToggle.onclick=()=>showResponse(response.hidden);
-  $('[data-chat-close]').onclick=()=>showResponse(false);
+  let pinned=false,hideTimer;chatToggle.onclick=()=>{pinned=response.hidden;showResponse(response.hidden);};
+  $('[data-chat-close]').onclick=()=>{pinned=false;showResponse(false);};
   // A result or an error opens the response; idle chat occupies only the floating capsule.
-  const responseObserver=new MutationObserver(()=>showResponse(true));responseObserver.observe(status,{childList:true,characterData:true,subtree:true});
+  const responseObserver=new MutationObserver(()=>{clearTimeout(hideTimer);if(document.documentElement.classList.contains('mlg-locked'))return;if(!status.textContent.trim()){showResponse(false);return;}showResponse(true);hideTimer=setTimeout(()=>{if(!pinned&&review.hidden)showResponse(false);},6000);});responseObserver.observe(status,{childList:true,characterData:true,subtree:true});
   let pending=null,busy=false,version=0,attached=null,pendingPhoto='',imageVersion=0;
   const money=n=>Number(n).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
   const help=()=>status.textContent='Experimente: “gastei 40 no mercado”, “buscar internet”, “abrir dezembro”, “anote: conferir a fatura”, “resumo”, “gráficos”, “caixinhas” ou “apagar financeiro”. Arraste JPG, PNG ou WebP para lançar com foto.';
@@ -49,7 +49,7 @@
   }
   function showSummary(date=MLGFinance.getDate()){if(MLGFinance.isPrivate())throw Error('Revele os dados pelo ícone de privacidade para consultar o resumo.');const [year,month]=date.split('-').map(Number),m=MLGFinance.getYear(year)[month-1].metrics;status.textContent=`${String(month).padStart(2,'0')}/${year} · Entradas ${money(m.entradas)} · Saídas ${money(m.despesas)} · Pago ${money(m.pago)} · Pendente ${money(m.pendente)} · Saldo previsto ${money(m.saldo)}.`;}
   async function submitCommand(audio=null){
-   if(busy)return;const text=input.value.trim();if(!text&&!audio&&!attached)return;
+   if(MLGAccount.isGuest){MLGAccount.login();return;}if(busy)return;const text=input.value.trim();if(!text&&!audio&&!attached)return;
    pending=null;review.hidden=true;
    try{if(!audio&&!attached&&localCommand(text)){input.value='';return;}}catch(e){status.textContent=e.message;return;}
    busy=true;send.disabled=true;panel.classList.add('is-busy');status.textContent='Interpretando sua mensagem…';const requestVersion=version,photo=attached?.photo||'';
@@ -62,16 +62,17 @@
     if(result.action==='note'){proposeNote(result.query);return;}
     if(result.action==='summary'){showSummary(result.date);return;}
     if(result.action==='help'){help();return;}
+    if(result.operations){const operations=MLGOperations.validate(result.operations);pending={action:'batch',operations};pendingPhoto=photo;review.querySelector('span').textContent=operations.map(op=>op.action==='update'?'Alterar '+op.query+' ('+op.date.slice(0,7)+'): '+JSON.stringify(op.changes):op.name+' · '+money(op.amount)+' · '+op.date+(op.recurrence?' · todo '+op.recurrence.day+'º dia útil, mensalmente (segunda a sexta)':' · '+op.installments+' parcela(s)')).join('\n');review.hidden=false;status.textContent='Revise todas as operações antes de confirmar. Dias úteis consideram segunda a sexta, sem feriados.';return;}
     pending=MLGDomain.validateCommand(result.command);pendingPhoto=photo;const rows=MLGDomain.installments(pending);
     review.querySelector('span').textContent=`${pending.type==='despesas'?'Saída':'Entrada'} · ${pending.name} · ${rows.length} parcela(s) · total ${money(rows.reduce((n,r)=>n+r.valor,0))} · ${pending.date.split('-').reverse().join('/')}${photo?' · com foto':''}`;review.hidden=false;status.textContent='Confira os dados antes de adicionar. Ctrl+Z desfaz a operação.';
    }catch(error){if(requestVersion===version)status.textContent=error.message;}
    finally{busy=false;send.disabled=false;panel.classList.remove('is-busy');}
   }
   form.onsubmit=e=>{e.preventDefault();if(voice.isActive())return;submitCommand();};
-  $('[data-confirm]').onclick=()=>{if(!pending)return;try{if(pending.action==='note')MLGFinance.addNote(pending.text);else MLGFinance.addCommand(pending,pendingPhoto);pending=null;pendingPhoto='';review.hidden=true;input.value='';clearImage();status.textContent='Salvo neste navegador. Ctrl+Z desfaz.';}catch(e){status.textContent=e.message;}};
+  $('[data-confirm]').onclick=()=>{if(!pending)return;try{if(pending.action==='note')MLGFinance.addNote(pending.text);else if(pending.action==='batch')MLGFinance.applyOperations(pending.operations,pendingPhoto);else MLGFinance.addCommand(pending,pendingPhoto);pending=null;pendingPhoto='';review.hidden=true;input.value='';clearImage();status.textContent='Salvo neste navegador. Ctrl+Z desfaz.';}catch(e){status.textContent=e.message;}};
   $('[data-cancel]').onclick=()=>{pending=null;pendingPhoto='';review.hidden=true;status.textContent='Cancelado. Nenhum dado foi alterado.';};
   const voice=MLGVoice.attach({button:mic,cancel:$('[data-cancel-audio]'),status,onAudio:submitCommand,isBusy:()=>busy,bar:$('.mlg-recording-bar'),composer:form,pause:$('[data-pause]'),sendAudio:$('[data-audio-send]'),elapsed:$('[data-elapsed]'),canvas:$('[data-wave]'),onStart:()=>{pending=null;review.hidden=true;}});
-  function reset(){version++;pending=null;pendingPhoto='';review.hidden=true;input.value='';clearImage();status.textContent='O que vamos organizar?';}
+  function reset(){version++;pending=null;pendingPhoto='';review.hidden=true;input.value='';clearImage();status.textContent='';pinned=false;clearTimeout(hideTimer);showResponse(false);}
   window.addEventListener('mlg-finance-reset',reset);window.addEventListener('mlg-session-lock',reset);
  }
  if(window.MLGFinance)init();else window.addEventListener('mlg-finance-ready',init,{once:true});
