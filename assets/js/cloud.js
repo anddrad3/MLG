@@ -1,0 +1,953 @@
+/* Account transport and encrypted vault. Recovery secrets and private keys never reach the API in plaintext. */
+(() => {
+  const V = window.MLGVaultCrypto,
+    REG = "mlg.accounts.v2";
+  let enabled = true,
+    user = null,
+    privateKey = null,
+    revision = 0,
+    timer = null,
+    saving = false,
+    dirty = false,
+    unsaved = false,
+    conflict = false,
+    hydrating = false;
+  const api = async (path, payload) => {
+    const response = await fetch("/api/" + path, {
+      method: payload === undefined ? "GET" : "POST",
+      credentials: "same-origin",
+      headers:
+        payload === undefined ? {} : { "Content-Type": "application/json" },
+      ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
+      signal: AbortSignal.timeout(45000),
+    });
+    const data = await response.json();
+    if (!response.ok)
+      throw Object.assign(Error(data.error || "Não foi possível concluir."), {
+        status: response.status,
+      });
+    return data;
+  };
+  function deviceKey(id, value) {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open("mlg-device-keys", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("keys");
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result,
+          tx = db.transaction(
+            "keys",
+            value === undefined ? "readonly" : "readwrite",
+          ),
+          store = tx.objectStore("keys"),
+          op = value === undefined ? store.get(id) : store.put(value, id);
+        let result;
+        op.onsuccess = () => (result = op.result);
+        tx.oncomplete = () => {
+          db.close();
+          resolve(result);
+        };
+        tx.onerror = () => {
+          db.close();
+          reject(tx.error);
+        };
+      };
+    });
+  }
+  const registry = () => {
+    try {
+      return (
+        JSON.parse(localStorage.getItem(REG)) || {
+          version: 2,
+          profiles: [],
+          legacyOwner: null,
+        }
+      );
+    } catch {
+      return { version: 2, profiles: [], legacyOwner: null };
+    }
+  };
+  function localProfile() {
+    return registry().profiles.find((p) => p.id === user?.id);
+  }
+  function emit(state, message = "") {
+    window.dispatchEvent(
+      new CustomEvent("mlg-sync-state", { detail: { state, message } }),
+    );
+    let el = document.getElementById("mlg-sync-status");
+    if (!el) {
+      el = document.createElement("output");
+      el.id = "mlg-sync-status";
+      el.setAttribute("aria-live", "polite");
+      document.body?.append(el);
+    }
+    el.textContent = message;
+    el.dataset.state = state;
+    if (state === "error")
+      el.onclick = () => (user && privateKey ? resolveConflict() : login());
+    else el.onclick = null;
+  }
+  async function hydrate(fallback) {
+    hydrating = true;
+    try {
+      let result = await api("vault");
+      const pending = await deviceKey("pending:" + user.id);
+      if (pending) {
+        if (pending.revision === result.revision) {
+          const saved = await api("vault", pending);
+          result = { envelope: pending.envelope, revision: saved.revision };
+          await deviceKey("pending:" + user.id, null);
+        } else {
+          conflict = true;
+          result = { envelope: pending.envelope, revision: result.revision };
+          emit(
+            "error",
+            "Há um rascunho cifrado deste aparelho e uma versão diferente no servidor. Exporte um backup antes de resolver o conflito.",
+          );
+        }
+      }
+      revision = result.revision;
+      const data = result.envelope
+        ? await V.decrypt(privateKey, result.envelope, user.id)
+        : fallback;
+      if (!data?.profile)
+        throw Error(
+          "Este dispositivo precisa do kit de recuperação para abrir seus dados.",
+        );
+      const p = {
+        ...data.profile,
+        id: user.id,
+        cloud: true,
+        email: user.email,
+        name: data.profile.name || user.name,
+      };
+      const r = registry(),
+        i = r.profiles.findIndex((x) => x.id === user.id);
+      if (i < 0) r.profiles.push(p);
+      else r.profiles[i] = p;
+      localStorage.setItem(REG, JSON.stringify(r));
+      MLGStorage.bind(p.id, r.legacyOwner);
+      for (const key of MLGStorage.allowedKeys) {
+        if (Object.hasOwn(data.storage || {}, key))
+          MLGStorage.setItem(key, String(data.storage[key]));
+        else MLGStorage.removeItem(key);
+      }
+      localStorage.setItem("mlg.lastProfile", p.id);
+      sessionStorage.setItem("mlg.activeProfile", p.id);
+      sessionStorage.setItem("mlg.unlocked", p.salt);
+      sessionStorage.setItem("mlg.lastActive", String(Date.now()));
+      if (!result.envelope) {
+        await save();
+      }
+      return p;
+    } finally {
+      hydrating = false;
+    }
+  }
+  async function save() {
+    if (
+      !enabled ||
+      !user ||
+      !privateKey ||
+      conflict ||
+      MLGStorage.activeId !== user.id
+    )
+      return;
+    if (saving) {
+      dirty = true;
+      return;
+    }
+    saving = true;
+    dirty = false;
+    emit("saving", "Salvando com criptografia…");
+    try {
+      const envelope = await V.encrypt(
+        user.publicKey,
+        { profile: localProfile(), storage: MLGStorage.snapshot() },
+        user.id,
+      );
+      await deviceKey("pending:" + user.id, { revision, envelope });
+      const result = await api("vault", { revision, envelope });
+      revision = result.revision;
+      await deviceKey("pending:" + user.id, null);
+      unsaved = false;
+      emit("saved", "");
+    } catch (e) {
+      unsaved = true;
+      if (e.status === 409) conflict = true;
+      emit(
+        "error",
+        e.status === 409
+          ? "Alterado em outro aparelho. Exporte um backup antes de recarregar."
+          : "Rascunho cifrado preservado neste aparelho. " + e.message,
+      );
+      throw e;
+    } finally {
+      saving = false;
+      if (dirty && !conflict) schedule();
+    }
+  }
+  function schedule() {
+    if (!privateKey || !user || hydrating) return;
+    dirty = true;
+    clearTimeout(timer);
+    timer = setTimeout(() => save().catch(() => {}), 100);
+  }
+  async function flush() {
+    clearTimeout(timer);
+    while (saving) await new Promise((resolve) => setTimeout(resolve, 25));
+    if (conflict)
+      throw Error(
+        "Resolva o conflito de sincronização no perfil antes de sair.",
+      );
+    if (dirty || unsaved) await save();
+    while (saving) await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  function resolveConflict() {
+    const d = modal("Sincronização da conta"),
+      body = d.querySelector("[data-body]");
+    body.innerHTML =
+      '<p data-info></p><button type="button" data-backup>Baixar backup deste aparelho</button><button type="button" data-server>Usar versão do servidor</button><button type="button" data-local>Substituir servidor por esta versão</button>';
+    body.querySelector("[data-info]").textContent = conflict
+      ? "Outro aparelho alterou os dados. Baixe um backup e escolha qual versão deve permanecer."
+      : "Seus dados privados são cifrados e salvos no banco. Use estas opções apenas para resolver diferenças entre aparelhos.";
+    body.querySelector("[data-backup]").onclick = () =>
+      download(MLGAccount.exportProfile(), "MLG-backup-conflito.json");
+    for (const source of ["server", "local"])
+      body.querySelector("[data-" + source + "]").onclick = async () => {
+        try {
+          download(
+            MLGAccount.exportProfile(),
+            "MLG-backup-antes-da-sincronizacao.json",
+          );
+          const remote = await api("vault");
+          if (source === "server") {
+            await deviceKey("pending:" + user.id, null);
+            conflict = false;
+            await hydrate();
+          } else {
+            revision = remote.revision;
+            conflict = false;
+            await save();
+          }
+          dirty = false;
+          location.reload();
+        } catch (e) {
+          d.querySelector("[data-error]").textContent = e.message;
+        }
+      };
+  }
+  function download(value, name) {
+    const url = URL.createObjectURL(
+        new Blob([JSON.stringify(value, null, 2)], {
+          type: "application/json",
+        }),
+      ),
+      a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function modal(title) {
+    const d = document.createElement("dialog");
+    d.className = "mlg-dialog mlg-auth-gate mlg-cloud-modal";
+    d.innerHTML =
+      '<form class="mlg-account-form"><header><a href="/" class="mlg-auth-brand"><img src="/assets/logo.png" alt=""><span>Mlg.<small>my life graphs</small></span></a><button type="button" data-close aria-label="Fechar">×</button></header><div class="mlg-cloud-columns"><aside><span>SEU ESPAÇO, EM TODO LUGAR</span><h2></h2><p>Uma conta para organizar, criar e conectar. Seus dados privados são cifrados antes de sair deste aparelho.</p><small>Guarde seu kit de recuperação. Ele é a única forma de recuperar os dados se você perder todos os dispositivos autorizados.</small></aside><section data-body></section></div><p role="status" data-error></p></form>';
+    d.querySelector("h2").textContent = title;
+    d.querySelector("[data-close]").onclick = () => d.close();
+    d.addEventListener("close", () => d.remove(), { once: true });
+    document.body.append(d);
+    d.showModal();
+    return d;
+  }
+  function eyes(container) {
+    container.querySelectorAll("input[type=password]").forEach((input) => {
+      if (input.parentElement.classList.contains("mlg-secret-field")) return;
+      const span = document.createElement("span");
+      span.className = "mlg-secret-field";
+      input.before(span);
+      span.append(input);
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "◉";
+      b.setAttribute("aria-label", "Mostrar senha ou PIN");
+      b.onclick = () => {
+        const show = input.type === "password";
+        input.type = show ? "text" : "password";
+        b.setAttribute(
+          "aria-label",
+          show ? "Ocultar senha ou PIN" : "Mostrar senha ou PIN",
+        );
+      };
+      span.append(b);
+    });
+  }
+  function strength(input, el) {
+    const render = () => {
+      const v = MLGCredentials.inspect(input.value);
+      el.replaceChildren();
+      const meter = document.createElement("meter");
+      meter.min = 0;
+      meter.max = 3;
+      meter.low = 1.5;
+      meter.high = 2.5;
+      meter.optimum = 3;
+      meter.value = v.score;
+      const text = document.createElement("small");
+      text.textContent = v.label + " · " + v.message;
+      el.append(meter, text);
+    };
+    input.addEventListener("input", render);
+    render();
+  }
+  async function pinHash(value, salt) {
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(value),
+      "PBKDF2",
+      false,
+      ["deriveBits"],
+    );
+    return btoa(
+      String.fromCharCode(
+        ...new Uint8Array(
+          await crypto.subtle.deriveBits(
+            {
+              name: "PBKDF2",
+              salt: Uint8Array.from(atob(salt), (c) => c.charCodeAt(0)),
+              iterations: 310000,
+              hash: "SHA-256",
+            },
+            key,
+            256,
+          ),
+        ),
+      ),
+    );
+  }
+  const salt = () =>
+    btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
+  async function finishLogin(result, recovery, fallback) {
+    user = result.user;
+    privateKey = await deviceKey(user.id);
+    if (!privateKey) {
+      if (!recovery)
+        throw Error(
+          "Conta autenticada. Abra seus dados com o kit de recuperação ou use o QR de um aparelho autorizado.",
+        );
+      privateKey = await V.unwrap(user.wrappedKey, recovery, user.id);
+      await deviceKey(user.id, privateKey);
+    }
+    await hydrate(fallback);
+    location.reload();
+  }
+  function login(initial = "login", migration = null) {
+    const d = modal("Bem-vindo ao seu MLG."),
+      form = d.querySelector("form"),
+      body = d.querySelector("[data-body]"),
+      error = d.querySelector("[data-error]");
+    let adminClaim =
+        new URLSearchParams(location.hash.slice(1)).get("admin-claim") || "",
+      mode = adminClaim ? "register" : initial,
+      pattern,
+      confirmPattern,
+      photo,
+      kit = null,
+      pendingMfa = null,
+      qrTimer = null,
+      step = 1;
+    const modeTabs = document.createElement("div");
+    modeTabs.className = "mlg-method-tabs";
+    const signIn = document.createElement("button"),
+      signUp = document.createElement("button");
+    signIn.type = signUp.type = "button";
+    signIn.textContent = "Entrar";
+    signUp.textContent = "Criar conta";
+    signIn.onclick = () => {
+      mode = "login";
+      render();
+    };
+    signUp.onclick = () => {
+      mode = "register";
+      render();
+    };
+    modeTabs.append(signIn, signUp);
+    const pane = document.createElement("div");
+    pane.dataset.authPane = "";
+    body.before(pane);
+    pane.append(modeTabs, body);
+    const clear = () => {
+      clearInterval(qrTimer);
+      qrTimer = null;
+    };
+    d.addEventListener("close", clear);
+    function render() {
+      clear();
+      pendingMfa = null;
+      error.textContent = "";
+      form.onsubmit = null;
+      signIn.setAttribute("aria-pressed", String(mode === "login"));
+      signUp.setAttribute("aria-pressed", String(mode === "register"));
+      if (mode === "register") {
+        body.innerHTML =
+          '<div class="mlg-auth-heading"><h3>Crie sua conta</h3><p data-step>1 de 3 · Identidade</p></div><fieldset data-step-one><label>Nome<input name="name" minlength="2" maxlength="60" required autocomplete="name"></label><label>E-mail<input name="email" type="email" required autocomplete="email"></label><div data-photo></div></fieldset><fieldset data-step-two hidden disabled><label>Senha forte<input name="password" type="password" minlength="12" maxlength="128" required autocomplete="new-password"></label><label>Repita a senha<input name="confirm" type="password" required autocomplete="new-password"></label><div data-strength></div><button type="button" data-suggest>Sugerir senha</button></fieldset><fieldset data-step-three hidden disabled><p>Cadastre os dois. Ao abrir um app, escolha qual usar.</p><div class="mlg-two"><label>PIN · 4 dígitos<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required></label><label>Repita o PIN<input name="pinConfirm" type="password" inputmode="numeric" maxlength="4" required></label></div><div class="mlg-two"><div><small>Desenho · 4 ou mais pontos</small><div data-pattern></div></div><div><small>Repita o desenho</small><div data-confirm-pattern></div></div></div><label class="mlg-ack"><input type="checkbox" name="recoveryAck" required> Vou baixar e guardar meu kit secreto de recuperação.</label></fieldset><button class="mlg-primary" type="submit">Continuar →</button><button type="button" data-back>Já tenho conta</button>';
+        if (adminClaim) {
+          form.elements.email.value = "mylifegraphs@gmail.com";
+          form.elements.password.minLength = 32;
+        }
+        photo = MLGProfile.photoPicker(
+          body.querySelector("[data-photo]"),
+          migration?.profile.photo || "",
+        );
+        if (migration) form.elements.name.value = migration.profile.name;
+        pattern = MLGPattern(body.querySelector("[data-pattern]"));
+        confirmPattern = MLGPattern(
+          body.querySelector("[data-confirm-pattern]"),
+        );
+        strength(form.elements.password, body.querySelector("[data-strength]"));
+        body.querySelector("[data-suggest]").onclick = () => {
+          form.elements.password.value = form.elements.confirm.value =
+            adminClaim ? MLGCredentials.suggest(36) : MLGCredentials.suggest();
+          form.elements.password.dispatchEvent(new Event("input"));
+        };
+        function setStep(n) {
+          step = n;
+          ["one", "two", "three"].forEach((name, i) => {
+            const field = body.querySelector("[data-step-" + name + "]");
+            field.hidden = i + 1 !== step;
+            field.disabled = i + 1 !== step;
+          });
+          body.querySelector("[data-step]").textContent =
+            step +
+            " de 3 · " +
+            ["Identidade", "Senha da conta", "Acesso aos apps"][step - 1];
+          body.querySelector("[type=submit]").textContent =
+            step === 3 ? "Criar e baixar kit" : "Continuar →";
+          body.querySelector("[data-back]").textContent =
+            step === 1 ? "Já tenho conta" : "← Voltar";
+        }
+        body.querySelector("[data-back]").onclick = () => {
+          if (step > 1) setStep(step - 1);
+          else {
+            mode = "login";
+            render();
+          }
+        };
+        setStep(1);
+        form.onsubmit = async (e) => {
+          e.preventDefault();
+          const f = form.elements,
+            b = body.querySelector("[type=submit]");
+          error.textContent = "";
+          b.disabled = true;
+          try {
+            if (step === 1) {
+              setStep(2);
+              return;
+            }
+            const policy = MLGCredentials.inspect(f.password.value);
+            if (!policy.strong) throw Error(policy.message);
+            if (f.password.value !== f.confirm.value)
+              throw Error("As senhas não coincidem.");
+            if (step === 2) {
+              setStep(3);
+              return;
+            }
+            if (
+              !/^\d{4}$/.test(f.pin.value) ||
+              f.pin.value !== f.pinConfirm.value
+            )
+              throw Error("Escolha e confirme um PIN de 4 dígitos.");
+            if (pattern().length < 4 || pattern() !== confirmPattern())
+              throw Error(
+                "Escolha e repita o desenho com pelo menos 4 pontos.",
+              );
+            if (!f.recoveryAck.checked)
+              throw Error("Confirme que guardará seu kit.");
+            const id = crypto.randomUUID(),
+              keys = await V.create(id),
+              pinSalt = salt(),
+              patternSalt = salt(),
+              p = {
+                ...(migration?.profile || {}),
+                id,
+                cloud: true,
+                email: f.email.value,
+                name: f.name.value.trim(),
+                photo: photo(),
+                presence: "online",
+                salt: salt(),
+                pinSalt,
+                pinHash: await pinHash(f.pin.value, pinSalt),
+                patternSalt,
+                patternHash: await pinHash(pattern(), patternSalt),
+                pinMode: "both",
+                idleMinutes: 15,
+                createdAt: new Date().toISOString(),
+              };
+            delete p.passwordHash;
+            const result = await api("auth/register", {
+              adminClaim,
+              id,
+              email: p.email,
+              name: p.name,
+              password: f.password.value,
+              publicKey: keys.publicKey,
+              wrappedKey: keys.wrapped,
+              recoveryProof: keys.recoveryProof,
+            });
+            user = result.user;
+            if (adminClaim) {
+              history.replaceState(null, "", location.pathname);
+              adminClaim = "";
+            }
+            privateKey = keys.privateKey;
+            await deviceKey(id, privateKey);
+            kit = {
+              format: "MLG-RECOVERY-1",
+              accountId: id,
+              email: p.email,
+              secret: keys.recovery,
+              warning:
+                "Guarde offline. Quem tiver este arquivo pode recuperar sua conta e seus dados.",
+            };
+            download(kit, "MLG-kit-de-recuperacao.json");
+            await hydrate({ profile: p, storage: migration?.storage || {} });
+            body.replaceChildren();
+            const text = document.createElement("p");
+            text.textContent =
+              "Conta criada. O kit foi baixado. Guarde-o fora deste dispositivo; não o envie a ninguém.";
+            const again = document.createElement("button");
+            again.type = "button";
+            again.textContent = "Baixar o kit novamente";
+            again.onclick = () => download(kit, "MLG-kit-de-recuperacao.json");
+            const done = document.createElement("button");
+            done.type = "button";
+            done.className = "mlg-primary";
+            done.textContent =
+              user.role === "admin"
+                ? "Guardei meu kit · Ativar Authenticator"
+                : "Guardei meu kit · Entrar";
+            done.onclick = () => {
+              if (user.role === "admin") {
+                d.close();
+                mfaSetup();
+              } else location.reload();
+            };
+            body.append(text, again, done);
+            form.onsubmit = (e) => e.preventDefault();
+          } catch (e) {
+            error.textContent = e.message;
+          } finally {
+            b.disabled = false;
+          }
+        };
+      } else if (mode === "recover") {
+        body.innerHTML =
+          '<h3>Recuperar acesso</h3><p>Selecione o kit baixado no cadastro. A chave fica neste aparelho.</p><label>Kit de recuperação<input name="kit" type="file" accept="application/json,.json" required></label><label>Nova senha<input name="password" type="password" minlength="12" maxlength="128" required></label><label>Repita a senha<input name="confirm" type="password" required></label><div data-strength></div><button class="mlg-primary">Recuperar minha conta</button><button type="button" data-back>Voltar</button>';
+        strength(form.elements.password, body.querySelector("[data-strength]"));
+        body.querySelector("[data-back]").onclick = () => {
+          mode = "login";
+          render();
+        };
+        form.onsubmit = async (e) => {
+          e.preventDefault();
+          const b = body.querySelector("[type=submit],.mlg-primary");
+          b.disabled = true;
+          try {
+            const k = await readKit(form.elements.kit.files[0]);
+            if (form.elements.password.value !== form.elements.confirm.value)
+              throw Error("As senhas não coincidem.");
+            const result = await api("auth/recover", {
+              email: k.email,
+              recoveryProof: await V.recoveryProof(k.secret),
+              password: form.elements.password.value,
+            });
+            await finishLogin(result, k.secret);
+          } catch (e) {
+            error.textContent = e.message;
+          } finally {
+            b.disabled = false;
+          }
+        };
+      } else {
+        body.innerHTML =
+          '<h3>Entre no seu espaço</h3><label>E-mail<input name="email" type="email" required autocomplete="username"></label><label>Senha<input name="password" type="password" required autocomplete="current-password" maxlength="128"></label><label data-mfa hidden>Authenticator<input name="mfa" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><details><summary>Primeiro acesso neste aparelho?</summary><p>Use seu kit para abrir os dados cifrados, ou entre com QR.</p><input name="kit" type="file" accept="application/json,.json" aria-label="Kit de recuperação"></details><button class="mlg-primary" type="submit">Entrar</button><div class="mlg-two"><button type="button" data-register>Criar conta</button><button type="button" data-qr>Entrar com QR</button></div><button type="button" data-recover>Esqueci minha senha</button>';
+        body.querySelector("[data-register]").onclick = () => {
+          mode = "register";
+          render();
+        };
+        body.querySelector("[data-recover]").onclick = () => {
+          mode = "recover";
+          render();
+        };
+        body.querySelector("[data-qr]").onclick = () =>
+          qrLogin(d, body, error).catch((e) => (error.textContent = e.message));
+        form.onsubmit = async (e) => {
+          e.preventDefault();
+          const b = body.querySelector("[type=submit]");
+          b.disabled = true;
+          error.textContent = "";
+          try {
+            const result = pendingMfa
+              ? await api("auth/mfa/login", {
+                  challenge: pendingMfa,
+                  code: form.elements.mfa.value,
+                })
+              : await api("auth/login", {
+                  email: form.elements.email.value,
+                  password: form.elements.password.value,
+                });
+            if (result.mfaRequired) {
+              pendingMfa = result.challenge;
+              body.querySelector("[data-mfa]").hidden = false;
+              form.elements.mfa.focus();
+              return;
+            }
+            pendingMfa = null;
+            const k = form.elements.kit.files[0]
+              ? await readKit(form.elements.kit.files[0])
+              : null;
+            await finishLogin(result, k?.secret);
+          } catch (e) {
+            error.textContent = e.message;
+          } finally {
+            b.disabled = false;
+          }
+        };
+      }
+      eyes(body);
+      if (mode === "login" && registry().profiles.some((p) => !p.cloud)) {
+        const legacy = document.createElement("button");
+        legacy.type = "button";
+        legacy.textContent = "Migrar perfil antigo deste navegador";
+        legacy.onclick = () => migrateLegacy();
+        body.append(legacy);
+      }
+    }
+    render();
+    return d;
+  }
+  function migrateLegacy() {
+    const d = modal("Trazer seus dados antigos"),
+      body = d.querySelector("[data-body]");
+    body.innerHTML =
+      '<p>Confirme a senha do perfil antigo. Os dados serão copiados para a nova conta cifrada; a cópia antiga será preservada.</p><label>Perfil antigo<select name="profile"></select></label><label>Senha antiga<input name="password" type="password" required autocomplete="current-password"></label><button class="mlg-primary">Verificar e migrar</button>';
+    const f = d.querySelector("form").elements;
+    for (const p of registry().profiles.filter((p) => !p.cloud)) {
+      const o = document.createElement("option");
+      o.value = p.id;
+      o.textContent = p.name;
+      f.profile.append(o);
+    }
+    eyes(body);
+    d.querySelector("form").onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const p = registry().profiles.find(
+          (p) => p.id === f.profile.value && !p.cloud,
+        );
+        if (!p || (await pinHash(f.password.value, p.salt)) !== p.passwordHash)
+          throw Error("Senha antiga incorreta.");
+        const previous = MLGStorage.activeId,
+          r = registry();
+        MLGStorage.bind(p.id, r.legacyOwner);
+        const snapshot = MLGStorage.snapshot();
+        MLGStorage.bind(previous, r.legacyOwner);
+        document
+          .querySelectorAll(".mlg-cloud-modal")
+          .forEach((el) => el.close());
+        login("register", { profile: p, storage: snapshot });
+      } catch (e) {
+        d.querySelector("[data-error]").textContent = e.message;
+      }
+    };
+  }
+  async function readKit(file) {
+    if (!file || file.size > 8192)
+      throw Error("Selecione o kit de recuperação MLG.");
+    const k = JSON.parse(await file.text());
+    if (
+      k.format !== "MLG-RECOVERY-1" ||
+      typeof k.secret !== "string" ||
+      !/^[A-Za-z0-9+/]{43}=$/.test(k.secret) ||
+      typeof k.email !== "string"
+    )
+      throw Error("Kit inválido.");
+    return k;
+  }
+  async function qrLogin(parent, body, error) {
+    const pair = await crypto.subtle.generateKey(
+        { name: "ECDH", namedCurve: "P-256" },
+        true,
+        ["deriveBits"],
+      ),
+      result = await api("qr/start", {
+        publicKey: await crypto.subtle.exportKey("jwk", pair.publicKey),
+      });
+    body.replaceChildren();
+    const img = document.createElement("img");
+    img.src = result.qr;
+    img.alt = "QR para autorizar este aparelho";
+    const p = document.createElement("p");
+    p.textContent =
+      "Leia com a câmera de um aparelho onde o MLG já está aberto. Confira o código " +
+      result.code +
+      ". Expira em 2 minutos.";
+    const back = document.createElement("button");
+    back.type = "button";
+    back.textContent = "Voltar";
+    back.onclick = () => {
+      parent.close();
+      login();
+    };
+    body.append(img, p, back);
+    let busy = false;
+    const interval = setInterval(async () => {
+      if (busy || !parent.isConnected) return;
+      busy = true;
+      try {
+        const answer = await api("qr/poll", { token: result.poll });
+        if (answer.pending) return;
+        clearInterval(interval);
+        const packet = await V.decrypt(
+          pair.privateKey,
+          answer.envelope,
+          "device-transfer",
+        );
+        user = answer.user;
+        privateKey = await V.importPrivate(packet.privateKey);
+        await deviceKey(user.id, privateKey);
+        await hydrate();
+        location.reload();
+      } catch (e) {
+        clearInterval(interval);
+        error.textContent = e.message;
+      } finally {
+        busy = false;
+      }
+    }, 2000);
+    parent.addEventListener("close", () => clearInterval(interval), {
+      once: true,
+    });
+    setTimeout(() => clearInterval(interval), 120000);
+  }
+  async function approveDevice() {
+    const token = new URLSearchParams(location.hash.slice(1)).get(
+      "approve-device",
+    );
+    if (!token) return;
+    if (!user || !privateKey) {
+      login();
+      return;
+    }
+    history.replaceState(null, "", location.pathname);
+    const info = await api("qr/info", { token }),
+      d = modal("Autorizar outro aparelho"),
+      body = d.querySelector("[data-body]");
+    body.innerHTML =
+      '<p>Autorize apenas um aparelho seu. O código precisa ser igual ao que aparece na tela do aparelho novo.</p><label>Digite o código exibido no outro aparelho<input name="confirmCode" inputmode="numeric" maxlength="6" required></label><label data-mfa>Authenticator<input name="code" inputmode="numeric" maxlength="6"></label><button class="mlg-primary">Autorizar aparelho</button>';
+    body.querySelector("[data-mfa]").hidden = !user.mfa;
+    d.querySelector("form").onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const f = d.querySelector("form").elements;
+        if (f.confirmCode.value !== info.code)
+          throw Error("Os códigos não coincidem.");
+        const envelope = await V.encrypt(
+          info.publicKey,
+          { privateKey: await V.exportPrivate(privateKey) },
+          "device-transfer",
+        );
+        await api("qr/approve", {
+          token,
+          confirmCode: f.confirmCode.value,
+          code: f.code.value,
+          envelope,
+        });
+        d.close();
+      } catch (e) {
+        d.querySelector("[data-error]").textContent = e.message;
+      }
+    };
+  }
+  async function mfaSetup() {
+    const d = modal("Proteja sua conta"),
+      body = d.querySelector("[data-body]");
+    body.innerHTML =
+      '<p>Use Google Authenticator, Microsoft Authenticator ou outro app compatível.</p><label>Senha atual<input name="password" type="password" required></label><label>Authenticator atual, se já ativado<input name="code" inputmode="numeric" maxlength="6"></label><button class="mlg-primary">Configurar Authenticator</button>';
+    eyes(body);
+    let pending = false;
+    d.querySelector("form").onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const f = d.querySelector("form").elements;
+        if (!pending) {
+          const result = await api("auth/mfa/setup", {
+            password: f.password.value,
+            code: f.code.value,
+          });
+          body.replaceChildren();
+          const img = document.createElement("img");
+          img.src = result.qr;
+          img.alt = "Código QR do Authenticator";
+          const code = document.createElement("code");
+          code.textContent = result.secret;
+          const label = document.createElement("label");
+          label.textContent = "Código de 6 dígitos";
+          const input = document.createElement("input");
+          input.name = "code";
+          input.inputMode = "numeric";
+          input.maxLength = 6;
+          label.append(input);
+          const b = document.createElement("button");
+          b.className = "mlg-primary";
+          b.textContent = "Confirmar e ativar";
+          body.append(img, code, label, b);
+          pending = true;
+        } else {
+          await api("auth/mfa/confirm", { code: f.code.value });
+          user.mfa = true;
+          d.close();
+          if (user.role === "admin") location.href = "/admin/";
+        }
+      } catch (e) {
+        d.querySelector("[data-error]").textContent = e.message;
+      }
+    };
+  }
+  const ready = (async () => {
+    try {
+      const config = await fetch("/api/config", {
+        signal: AbortSignal.timeout(5000),
+      }).then((r) => r.json());
+      enabled = config.accountsEnabled === true;
+      if (!enabled) return;
+      const result = await api("auth/session");
+      user = result.user;
+      if (user) {
+        privateKey = await deviceKey(user.id);
+        if (privateKey) await hydrate();
+      }
+    } catch (e) {
+      emit("error", "Sincronização indisponível. " + e.message);
+    }
+  })();
+  function deleteAccount() {
+    const d = modal("Excluir sua conta"),
+      body = d.querySelector("[data-body]");
+    body.innerHTML =
+      '<p>Esta ação apaga a conta do servidor, os dados cifrados e seus apps publicados. Baixe um backup antes.</p><label>Senha<input name="password" type="password" required></label><label>Authenticator, se ativado<input name="code" inputmode="numeric" maxlength="6"></label><label>Digite EXCLUIR CONTA<input name="confirm" required></label><button class="mlg-primary">Excluir definitivamente</button>';
+    eyes(body);
+    d.querySelector("form").onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const f = d.querySelector("form").elements;
+        await api("auth/delete", {
+          password: f.password.value,
+          code: f.code.value,
+          confirm: f.confirm.value,
+        });
+        const id = user.id;
+        MLGStorage.removeProfileData(id);
+        const r = registry();
+        r.profiles = r.profiles.filter((p) => p.id !== id);
+        localStorage.setItem(REG, JSON.stringify(r));
+        await deviceKey(id, null);
+        sessionStorage.clear();
+        location.href = "/";
+      } catch (e) {
+        d.querySelector("[data-error]").textContent = e.message;
+      }
+    };
+  }
+  window.MLGCloud = {
+    ready,
+    api,
+    get enabled() {
+      return enabled;
+    },
+    get user() {
+      return user;
+    },
+    get hasKey() {
+      return !!privateKey;
+    },
+    login,
+    save,
+    flush,
+    resolveConflict,
+    schedule,
+    eyes,
+    strength,
+    mfaSetup,
+    readKit,
+    download,
+    deleteAccount,
+    async logout() {
+      await flush();
+      await api("auth/logout", {});
+      sessionStorage.clear();
+      location.href = "/";
+    },
+    async changePassword(currentPassword, password, code) {
+      const result = await api("auth/password", {
+        currentPassword,
+        password,
+        code,
+      });
+      user = result.user;
+    },
+    async approveDevice() {
+      await ready;
+      return approveDevice();
+    },
+    migrate() {
+      return login("register", MLGAccount.exportProfile());
+    },
+  };
+  window.addEventListener("mlg-storage-change", schedule);
+  window.addEventListener("mlg-profile-change", schedule);
+  window.addEventListener("beforeunload", (e) => {
+    if (user && (saving || dirty || unsaved)) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+  });
+  document.addEventListener(
+    "click",
+    async (e) => {
+      if (!user || !privateKey || (!dirty && !saving && !unsaved)) return;
+      const anchor = e.target.closest("a[href]"),
+        finance = e.target.closest("[data-app-id=financeiro] .app-icon");
+      if (!anchor && !finance) return;
+      const target = new URL(
+        finance ? "/financeiro/" : anchor.href,
+        location.href,
+      );
+      if (
+        target.origin !== location.origin ||
+        target.pathname === location.pathname
+      )
+        return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      try {
+        await flush();
+        location.href = target.href;
+      } catch (e) {
+        emit("error", e.message);
+      }
+    },
+    true,
+  );
+  document.addEventListener("DOMContentLoaded", () =>
+    ready.then(() => {
+      if (enabled && location.hash.startsWith("#approve-device="))
+        approveDevice().catch((e) => emit("error", e.message));
+      if (enabled && location.hash.startsWith("#admin-claim="))
+        login("register");
+    }),
+  );
+})();

@@ -1,43 +1,75 @@
-# Publicar no alwaysdata
+# Publicar MLG 2 no alwaysdata Free
 
-Destino GitHub autorizado: **anddrad3/MLG**. Não usar outra conta.
+Destino autorizado: **anddrad3/MLG**, conta alwaysdata **matityahu**.
+Nunca usar outro GitHub ou modificar outros sites da conta.
 
-1. Crie sua conta em https://www.alwaysdata.com/ e selecione o plano gratuito,
-   conferindo os limites e termos exibidos. O titular deve concluir o cadastro.
-2. No acesso SSH/SFTP da conta, envie o projeto ou clone o repositório público:
-   `git clone https://github.com/anddrad3/MLG.git ~/mlg`.
-3. Em **Web > Sites**, adicione um site do tipo Node.js. Diretório de trabalho:
-   `/home/SEU_USUARIO/mlg`. Comando: `node server/index.cjs`.
-4. Selecione Node.js 22 ou superior. Use o IP e a porta indicados no painel,
-   em `IP` e `PORT`. O servidor lê essas variáveis; não fixe a porta 3000 em produção.
-5. Configure as variáveis de ambiente do site:
+## Preparação
 
-   - `PUBLIC_ORIGIN=https://SEU_USUARIO.alwaysdata.net` (sem barra final).
-   - `GEMINI_API_KEY`: chave da sua conta Google AI Studio.
-   - `GEMINI_MODEL`: um modelo Gemini disponível para sua chave, por exemplo
-     `gemini-3.8-flash` quando habilitado na conta.
-   - `AI_PUBLIC_ENABLED=true`: acesso sem código, com sessão anônima.
-   - `AI_DAILY_REQUEST_LIMIT=30` e `AI_MONTHLY_REQUEST_LIMIT=200`: tetos de chamadas
-     do MLG. Mantenha também o limite financeiro no projeto Google.
-   - `AI_ACCESS_TOKEN` é opcional no modo público e não é enviado ao frontend.
+1. Node.js **24+** no site e no SSH. Diretório `/home/matityahu/mlg`.
+2. Atualize pelo commit validado e execute `npm ci --omit=dev`.
+3. Preserve o diretório privado `data/`, fora da allowlist HTTP.
+4. Antes de liberar novos cadastros, reserve o administrador via SSH:
 
-6. Ative HTTPS e reinicie o site. Acesse `/api/config`: deve informar
-   `aiConfigured: true`, sem revelar nenhuma credencial.
-7. Crie o perfil local, abra Financeiro e envie um comando. O chat cria a
-   sessão anônima automaticamente, sem pedir código. Confira descrição, valor,
-   mês, parcelas e foto antes de confirmar.
-8. Exporte uma planilha, recarregue a página, confira as notas e teste o sandbox.
-   Verifique que `/.env` e `/server/index.cjs` retornam 404.
+```sh
+PUBLIC_ORIGIN=https://matityahu.alwaysdata.net node scripts/owner-setup.cjs mylifegraphs@gmail.com /home/matityahu/mlg/data/owner-setup-link.txt
+```
 
-Não envie chaves em issues, commits, capturas de tela ou conversas públicas.
-A conta gratuita da hospedagem não implica gratuidade das chamadas Gemini:
-verifique a cota e a configuração da sua conta antes de habilitar a IA.
+O arquivo contém uma credencial privada de uso único, válida por 24 horas.
+Não publique o link. O titular deve abrir a tela, definir senha forte de 32+
+caracteres, PIN e desenho, guardar o kit e ativar Authenticator. O script recusa
+promover automaticamente uma conta existente.
 
-Documentação oficial consultada:
-- https://help.alwaysdata.com/en/docs/web-hosting/languages/nodejs/configuration/
-- https://help.alwaysdata.com/en/docs/web-hosting/sites/http-servers/user-program/
-- https://ai.google.dev/gemini-api/docs/structured-output
+## Configuração do site
 
-O diretório `data/` precisa permitir escrita pelo processo Node. Não exclua
-`data/ai-usage.json` nas atualizações: ele preserva as cotas entre reinícios.
-Os contadores não contêm texto, áudio, imagens nem finanças dos usuários.
+Comando: `node server/index.cjs`. Mantenha IP/PORT atribuídos pelo alwaysdata.
+Ambiente, sem revelar valores secretos em logs:
+
+- `PUBLIC_ORIGIN=https://matityahu.alwaysdata.net`
+- `MLG_ACCOUNTS_ENABLED=true`
+- `MLG_MAX_ACCOUNTS=50`
+- `GEMINI_API_KEY`: segredo existente, apenas backend.
+- `GEMINI_MODEL=gemini-3.8-flash`, disponível nesta conta na validação.
+- `AI_PUBLIC_ENABLED=true`
+- `AI_DAILY_REQUEST_LIMIT=30`
+- `AI_MONTHLY_REQUEST_LIMIT=200`
+
+Com contas habilitadas, `AI_PUBLIC_ENABLED` não autoriza visitantes anônimos:
+`/api/command` e `/api/session` exigem sessão autenticada no SQLite. A chave
+extra `AI_ACCESS_TOKEN` não é pedida na interface.
+
+Reinicie somente o site MLG. Verifique `/api/config` (versão 2.0.0 e
+accountsEnabled=true), home/financeiro/admin e negativa de acesso anônimo ao
+vault/admin. `.env`, `.git`, `data/identity.sqlite` e backend devem retornar 404.
+
+## Backup e recuperação operacional
+
+O banco é `data/identity.sqlite`, com WAL. Use a API `backup` de `node:sqlite`
+ou `VACUUM INTO` para obter um snapshot consistente; não copie apenas o `.sqlite`
+enquanto o processo escreve. Guarde o snapshot junto de `data/identity.key`
+(chave de proteção dos segredos TOTP) e `data/ai-usage.json` (cotas persistentes).
+Arquivos privados devem ter permissão 600; diretório 700. Backup de hospedagem
+não substitui o kit pessoal necessário para decifrar os dados do usuário.
+
+Não apague contadores de IA ao atualizar. Não restaure uma cópia antiga deles
+para contornar limites. Em rollback, preserve banco/chave/cotas e não publique
+uma versão que volte a permitir IA anônima sem avaliar o impacto.
+
+## Recursos e custos
+
+Plano verificado antes da publicação: Free, 1 GB de disco, 256 MB RAM, 0,25 CPU.
+Na verificação de 30/11/2026 havia saldo €0, nenhuma transação, nenhum meio de
+pagamento cadastrado e débito automático desativado. Nenhum plano pago foi
+contratado. Esses são fatos da conta naquele momento, não garantia sobre futuras
+mudanças comerciais do provedor.
+
+O MLG limita banco a 256 MiB, 50 contas, 5 MiB cifrados por conta e 200 apps no
+catálogo. Se a capacidade se esgotar, recusa novas gravações/cadastros; não compra
+espaço. Monitore uso do painel, logs e backups, que também ocupam disco.
+
+A IA usa créditos do Google, separadamente da hospedagem. 30 chamadas/dia e
+200/mês limitam quantidade, não um valor exato em reais nem o uso de outros apps.
+Não afirme que um orçamento Google é um bloqueio financeiro sem verificar sua
+configuração efetiva. Apps BYOK usam a conta e créditos do próprio usuário.
+
+Referências: [Node.js no alwaysdata](https://help.alwaysdata.com/en/docs/web-hosting/languages/nodejs/configuration/),
+[servidores HTTP](https://help.alwaysdata.com/en/docs/web-hosting/sites/http-servers/user-program/).

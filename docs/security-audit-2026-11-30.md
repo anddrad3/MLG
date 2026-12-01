@@ -1,3 +1,5 @@
+> Histórico da arquitetura local anterior à versão 2.0. Veja a [auditoria atual](security-platform-2.0.md).
+
 # Revisão de segurança — 30/11/2026
 
 Escopo: código do portal, Financeiro, armazenamento local e proxy Gemini;

@@ -10,13 +10,13 @@
     screens.forEach(([id, label, text, icon]) => {
       const b = document.createElement('button'); b.type = 'button'; b.dataset.mobileScreen = id;
       b.setAttribute('aria-label', label); b.innerHTML = `<i class="fa-solid fa-${icon}" aria-hidden="true"></i><span>${text}</span>`;
-      if (id === 'more') { b.setAttribute('aria-haspopup', 'dialog'); b.setAttribute('aria-controls', 'mlg-mobile-tools'); }
+      if (id === 'more') { b.setAttribute('aria-haspopup', 'false'); b.setAttribute('aria-controls', 'mlg-mobile-tools'); }
       nav.append(b);
     });
     body.append(nav);
-    const sheet = document.createElement('dialog'); sheet.id = 'mlg-mobile-tools'; sheet.setAttribute('aria-labelledby', 'mlg-mobile-tools-title');
-    sheet.innerHTML = '<header><div><small>SEU FINANCEIRO</small><h2 id="mlg-mobile-tools-title">Tudo à mão.</h2></div><button type="button" data-close aria-label="Fechar ferramentas">×</button></header><div class="mlg-mobile-shortcuts"><button type="button" data-annual><i class="fa-solid fa-table-cells" aria-hidden="true"></i><span>Ano completo</span></button><button type="button" data-simulate><i class="fa-solid fa-flask" aria-hidden="true"></i><span>Simulação</span></button><button type="button" data-boxes><i class="fa-solid fa-piggy-bank" aria-hidden="true"></i><span>Caixinhas</span></button></div><div class="mlg-mobile-tool-grid"></div>';
-    body.append(sheet);
+    const sheet = document.createElement('section'); sheet.id = 'mlg-mobile-tools'; sheet.setAttribute('aria-labelledby', 'mlg-mobile-tools-title');
+    sheet.innerHTML = '<header><div><small>SEU FINANCEIRO</small><h2 id="mlg-mobile-tools-title">Tudo à mão.</h2></div><button type="button" data-close aria-label="Fechar ferramentas">×</button></header><div class="mlg-mobile-shortcuts"><button type="button" data-annual><i class="fa-solid fa-table-cells" aria-hidden="true"></i><span>Ano completo</span></button><button type="button" data-simulate><i class="fa-solid fa-user-secret" aria-hidden="true"></i><span>Simulação</span></button><button type="button" data-boxes><i class="fa-solid fa-piggy-bank" aria-hidden="true"></i><span>Caixinhas</span></button></div><div class="mlg-mobile-tool-grid"></div>';
+    nav.append(sheet);sheet.open=false;sheet.hidden=true;sheet.showModal=()=>{sheet.open=true;sheet.hidden=false;sheet.setAttribute('open','');nav.classList.add('is-expanded');body.classList.add('mlg-tools-expanded');window.dispatchEvent(new Event('mlg-tools-resize'));};sheet.close=()=>{sheet.open=false;sheet.hidden=true;sheet.removeAttribute('open');nav.classList.remove('is-expanded');body.classList.remove('mlg-tools-expanded');window.dispatchEvent(new Event('mlg-tools-resize'));};
     const buttons = [...document.querySelectorAll('.mlg-header-navigation>.header-button, .mlg-header-tools>.header-button')];
     const labels = {'settings-button':'Configurações','theme-toggle-button':'Tema','toggle-visibility-button':'Privacidade','timeline-button':'Cronologia','analytics-button':'Gráficos','calculator-button':'Calculadora','undo-action-button':'Desfazer','toggle-edit-lock-button':'Trava de edição','go-to-current-month-button':'Mês atual'};
     const originals = buttons.map(button => {
@@ -47,9 +47,15 @@
       changing = false; sync();
       if (screen === 'calculator') $('calculator-window').querySelector('.calc-button')?.focus({preventScroll:true});
     }
+    let dragging=null,dragStart=null,moved=false;
+    try{const order=JSON.parse(window.MLGStorage?.getItem('mlg.mobileOrder')||'[]');for(const id of order){const b=[...nav.children].find(b=>b.dataset.mobileScreen===id);if(b)nav.insertBefore(b,sheet);}}catch{}
+    nav.addEventListener('pointerdown',e=>{const b=e.target.closest('[data-mobile-screen]');if(!b||e.button!==0)return;dragStart={x:e.clientX,y:e.clientY};dragging=b;moved=false;});
+    nav.addEventListener('pointermove',e=>{if(!dragging||!dragStart)return;if(Math.hypot(e.clientX-dragStart.x,e.clientY-dragStart.y)<14&&!moved)return;moved=true;dragging.classList.add('is-moving');const target=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-mobile-screen]');if(target&&target!==dragging){const r=target.getBoundingClientRect();nav.insertBefore(dragging,e.clientX>r.left+r.width/2?target.nextSibling:target);}});
+    const finishDrag=()=>{dragging?.classList.remove('is-moving');if(moved)window.MLGStorage?.setItem('mlg.mobileOrder',JSON.stringify([...nav.querySelectorAll('[data-mobile-screen]')].map(b=>b.dataset.mobileScreen)));dragging=dragStart=null;setTimeout(()=>moved=false,0);};document.addEventListener('pointerup',finishDrag);document.addEventListener('pointercancel',finishDrag);
     nav.addEventListener('click', event => {
+      if(moved){event.preventDefault();return;}
       const button = event.target.closest('[data-mobile-screen]'); if (!button) return;
-      if (button.dataset.mobileScreen === 'more') { sheet.showModal(); sync(); }
+      if (button.dataset.mobileScreen === 'more') { if(sheet.open)closeTools();else sheet.showModal();sync(); }
       else show(button.dataset.mobileScreen);
     });
     sheet.querySelector('[data-close]').onclick = closeTools;

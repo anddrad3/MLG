@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Administração · Mlg.</title>
+    <link rel="icon" href="/assets/logo.png" />
+    <link rel="stylesheet" href="/assets/css/mlg.css" />
+    <link rel="stylesheet" href="/assets/css/account.css" />
+    <link rel="stylesheet" href="/assets/css/platform.css" />
+    <link rel="stylesheet" href="/assets/css/admin.css" />
+    <script src="/assets/js/storage.js" defer></script>
+    <script src="/assets/js/credentials.js" defer></script>
+    <script src="/assets/js/pattern.js" defer></script>
+    <script src="/assets/js/profile.js" defer></script>
+    <script src="/assets/js/vault-crypto.js" defer></script>
+    <script src="/assets/js/cloud.js" defer></script>
+    <script src="/assets/js/quick-access.js" defer></script>
+    <script src="/assets/js/account.js" defer></script>
+    <script src="/assets/js/platform.js" defer></script>
+    <script src="/assets/js/admin.js" defer></script>
+  </head>
+  <body>
+    <header class="admin-header">
+      <a href="/">Mlg.<small>Administração</small></a>
+      <nav>
+        <button data-tab="overview">Contas</button
+        ><button data-tab="apps">Apps</button
+        ><button data-tab="history">Versões</button
+        ><button data-tab="events">Auditoria</button>
+      </nav>
+      <button id="admin-access">Entrar</button>
+    </header>
+    <main>
+      <section class="admin-intro">
+        <div>
+          <small>CONTROLE DO SISTEMA</small>
+          <h1>Seu MLG, por dentro.</h1>
+          <p>Contas, segurança e evolução do projeto.</p>
+        </div>
+        <button id="admin-mfa">Configurar Authenticator</button>
+      </section>
+      <p id="admin-status" role="status"></p>
+      <section id="admin-summary"></section>
+      <section id="admin-content"></section>
+    </main>
+  </body>
+</html>

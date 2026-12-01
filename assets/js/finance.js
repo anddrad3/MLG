@@ -419,7 +419,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     simulationModeToggleBtn.setAttribute('aria-pressed', String(simulationState.active));
                     simulationModeToggleBtn.innerHTML = simulationState.active
                         ? '<i class="fa-solid fa-rotate-left"></i><span>Encerrar simulação</span>'
-                        : '<i class="fa-solid fa-flask"></i><span>Simulação</span>';
+                        : '<i class="fa-solid fa-user-secret"></i><span>Simulação</span>';
                 }
                 if (!simulationBannerCopy) return;
                 if (!simulationState.active) {
@@ -6787,7 +6787,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                 const headStyle = { fillColor: [34, 197, 94] };
                 doc.autoTable({ head: [['Entradas', 'Valor', 'Data']], body: data.entradas.map(i => [i.nome, formatCurrency(i.valor), i.data ? new Date(i.data + 'T00:00:00').toLocaleDateString('pt-BR') : 'N/A']), startY: 100, headStyles: headStyle });
-                doc.autoTable({ head: [['Despesas', 'Valor', 'Data', 'Status']], body: data.despesas.map(i => [i.nome, formatCurrency(i.valor), i.data ? new Date(i.data + 'T00:00:00').toLocaleDateString('pt-BR') : 'N/A', getExpenseStatusText(i)]), startY: doc.autoTable.previous.finalY + 10, headStyles: headStyle });
+                doc.autoTable({ head: [['Despesas', 'Valor', 'Data', 'Status']], body: data.despesas.map(i => [i.nome, formatCurrency(i.valor), i.data ? new Date(i.data + 'T00:00:00').toLocaleDateString('pt-BR') : 'N/A', getExpenseStatusText(i)]), startY: doc.lastAutoTable.finalY + 10, headStyles: headStyle });
 
                 doc.addPage();
                 doc.setFontSize(14); doc.text("Anotações", 14, 20);
@@ -6862,7 +6862,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     headStyles: { fillColor: [37, 99, 235] }
                 });
 
-                let cursorY = doc.autoTable.previous.finalY + 8;
+                let cursorY = doc.lastAutoTable.finalY + 8;
                 if (analyticsYearChartCanvas?.toDataURL) {
                     doc.setFontSize(13);
                     doc.text('Gráfico principal', 14, cursorY);
@@ -6926,7 +6926,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                             formatCurrency(item.valor),
                             item.data ? formatDatePt(item.data) : 'Sem data'
                         ]),
-                        startY: doc.autoTable.previous.finalY + 10,
+                        startY: doc.lastAutoTable.finalY + 10,
                         headStyles: { fillColor: [16, 185, 129] }
                     });
 
@@ -6938,7 +6938,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                             item.data ? formatDatePt(item.data) : 'Sem data',
                             getExpenseStatusText(item)
                         ]),
-                        startY: doc.autoTable.previous.finalY + 10,
+                        startY: doc.lastAutoTable.finalY + 10,
                         headStyles: { fillColor: [220, 38, 38] }
                     });
                 }

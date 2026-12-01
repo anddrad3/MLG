@@ -125,6 +125,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         { id:'notificacoes', name:'Notificações', icon:'bell', color:'#ffcc00', protected:true, content:`<div class="flex flex-col items-center justify-center h-full text-center text-[var(--text-secondary)] opacity-75"><i data-lucide="bell-off" class="w-20 h-20 mb-6"></i><h3 class="text-2xl font-semibold">Nenhuma notificação nova</h3><p class="mt-2 text-lg">Suas notificações aparecerão aqui.</p></div>` }
       ];
       let trashApps = [];
+      const catalog=homeApps.map(a=>({...a}));
+      try{const removed=JSON.parse(appStorage.getItem('trashApps')||'[]');trashApps=homeApps.filter(a=>!a.protected&&removed.includes(a.id));homeApps=homeApps.filter(a=>!trashApps.includes(a));const order=JSON.parse(appStorage.getItem('homeApps')||'[]');homeApps.sort((a,b)=>(order.indexOf(a.id)<0?999:order.indexOf(a.id))-(order.indexOf(b.id)<0?999:order.indexOf(b.id)));}catch{}
+      function persistApps(){appStorage.setItem('homeApps',JSON.stringify(homeApps.map(a=>a.id)));appStorage.setItem('trashApps',JSON.stringify(trashApps.map(a=>a.id)));}
 
       const utils = {
         formatNumber(n){return new Intl.NumberFormat('pt-BR').format(n)}
@@ -146,7 +149,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                           <p id="profile-bio-text" class="text-sm text-[var(--text-secondary)] pr-5">${String(userProfile.bio).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]||c))}</p>
                           <i data-lucide="pencil" class="absolute right-0 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--text-primary)] opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none"></i>
                       </div>
-                      <button type="button" class="mlg-presence-control" onclick="MLGAccount.openSettings()">${MLGProfile.statuses[MLGAccount.profile.presence||"online"][0]} · Meu perfil</button>
+                      <button type="button" class="mlg-presence-control">${MLGProfile.statuses[MLGAccount.profile.presence||"online"][0]} · Meu perfil</button>
                   </div>
               </div>
               <div id="datetime-weather-container">
@@ -158,6 +161,7 @@ document.addEventListener('DOMContentLoaded', async () => {
               </div>
           </div>`;
           elements.pageContentWrapper.insertAdjacentHTML('afterbegin', headerHTML);
+          document.querySelector('.mlg-presence-control').onclick=()=>MLGAccount.openSettings();
           elements.profilePicContainer = document.getElementById('profile-pic-container');
           if(MLGAccount.profile.emoji||MLGAccount.profile.message){const emoji=document.createElement('span');emoji.className='mlg-avatar-emoji';emoji.textContent=[MLGAccount.profile.emoji,MLGAccount.profile.message].filter(Boolean).join(' ');if(MLGAccount.profile.message)emoji.classList.add('has-message');elements.profilePicContainer.append(emoji);}
 
@@ -167,6 +171,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           lucide.createIcons();
         },
         apps(){
+          persistApps();let colors={};try{colors=JSON.parse(appStorage.getItem('mlg.appColors')||'{}');}catch{}homeApps.forEach(app=>{const color=colors[app.id];if(/^#[0-9a-f]{6}$/i.test(color||''))app.color=color;});
           elements.appGrid.innerHTML = ''; elements.utilityAppGrid.innerHTML = '';
           const utilityAppIds = ['settings', 'ajuda', 'edit-mode', 'trash', 'busca', 'notificacoes'];
           const mainFrag = document.createDocumentFragment(); const utilityFrag = document.createDocumentFragment();
@@ -181,7 +186,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           const container = document.createElement('div'); container.className = 'app-icon-container'; container.dataset.appId = app.id;
           if(app.protected) container.classList.add('protected');
           const delBtn = document.createElement('button'); delBtn.className = 'delete-btn'; delBtn.type = 'button'; delBtn.innerHTML = `<i data-lucide="minus" style="width:16px;height:16px;"></i>`; delBtn.setAttribute('aria-label', `Remover ${app.name}`);
-          const handleDelete = (e) => { e.preventDefault(); e.stopPropagation(); if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation(); const icon = e.currentTarget.closest('.app-icon-container'); if(icon) { icon.style.transform = 'scale(0.9)'; setTimeout(() => { icon.style.transform = ''; actions.deleteApp(app.id); }, 150); } };
+          const handleDelete = e => {e.preventDefault();e.stopPropagation();e.stopImmediatePropagation?.();actions.deleteApp(app.id);};
           delBtn.addEventListener('click', handleDelete); delBtn.addEventListener('touchend', handleDelete);
           const iconEl = document.createElement('div'); iconEl.className = 'app-icon'; iconEl.setAttribute('role','button'); iconEl.setAttribute('tabindex','0'); iconEl.setAttribute('aria-label',`Abrir ${app.name}`);
           iconEl.innerHTML = `<div class="app-icon-img" style="background-color:${app.color}15;border-color:${app.color}30;"><i data-lucide="${app.icon}" style="color:${app.color};width:36px;height:36px;"></i></div><span>${app.name}</span>`;
@@ -453,16 +458,17 @@ document.addEventListener('DOMContentLoaded', async () => {
           } finally { state.isUploading = false; elements.cropperPublishBtn.disabled = false; elements.cropperPublishBtn.innerHTML = originalHTML; }
         },
         deleteApp(appId){
+          dragHandlers.reset();
           const app = homeApps.find(a => a.id === appId); if (!app) return; if (app.protected){ actions.showToast('Este app não pode ser removido.', 'warning'); return; }
           const idx = homeApps.findIndex(a => a.id === appId);
           if (idx > -1){
             const [deleted] = homeApps.splice(idx, 1); trashApps.push(deleted);
-            const appElement = document.querySelector(`.app-icon-container[data-app-id="${appId}"]`);
-            if (appElement) { appElement.style.transition = 'all 0.3s ease'; appElement.style.transform = 'scale(0)'; appElement.style.opacity = '0'; setTimeout(() => { appElement.remove(); render.apps(); }, 300); }
+            render.apps();
             actions.showToast(`'${deleted.name}' movido para a Lixeira.`, 'info');
           }
         },
         restoreApp(appId){
+          dragHandlers.reset();
           const idx = trashApps.findIndex(a => a.id === appId);
           if (idx > -1){ const [restored] = trashApps.splice(idx, 1); homeApps.push(restored); render.apps(); render.trashContent(); actions.showToast(`'${restored.name}' restaurado.`, 'success'); }
         },
@@ -473,7 +479,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           const app = homeApps.find(a => a.id === appId) || trashApps.find(a => a.id === appId); if (!app) return;
           if (app.id === 'settings') { actions.openSettingsModal(); return; }
           elements.appTitle.textContent = app.name;
-          if(app.id==='notas'){elements.appContentArea.innerHTML='<section class="mlg-notes"><h2>Suas notas</h2><p>Salvas automaticamente neste navegador.</p><textarea aria-label="Minhas notas" placeholder="Escreva aqui…"></textarea><small role="status"></small></section>';const note=elements.appContentArea.querySelector('textarea');note.value=appStorage.getItem('mlg.notes.v1')||'';note.oninput=()=>{try{appStorage.setItem('mlg.notes.v1',note.value);elements.appContentArea.querySelector('[role=status]').textContent='Salvo';}catch{elements.appContentArea.querySelector('[role=status]').textContent='Armazenamento cheio. Baixe um backup.';}};}else if (app.id === 'trash') render.trashContent(); else elements.appContentArea.innerHTML = app.content;
+          if(app.id==='notas'){elements.appContentArea.innerHTML='<section class="mlg-notes"><h2>Suas notas</h2><p>Sincronizadas com sua conta quando você está conectado.</p><textarea aria-label="Minhas notas" placeholder="Escreva aqui…"></textarea><small role="status"></small></section>';const note=elements.appContentArea.querySelector('textarea');note.value=appStorage.getItem('mlg.notes.v1')||'';note.oninput=()=>{try{appStorage.setItem('mlg.notes.v1',note.value);elements.appContentArea.querySelector('[role=status]').textContent='Salvo';}catch{elements.appContentArea.querySelector('[role=status]').textContent='Armazenamento cheio. Baixe um backup.';}};}else if (app.id === 'trash') render.trashContent(); else elements.appContentArea.innerHTML = app.content;
           elements.appView.classList.add('visible'); elements.appView.setAttribute('aria-hidden','false'); elements.closeAppBtn.focus();
           lucide.createIcons();
         },
@@ -491,15 +497,16 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       const dragHandlers = {
         _positions: new Map(),
+        reset(){state.dragGhost?.remove();document.querySelectorAll('.drag-ghost').forEach(el=>el.remove());document.querySelectorAll('.app-icon-container').forEach(el=>{el.classList.remove('dragging');el.style.transform='';el.style.transition='';el.style.opacity='';});state.isAppDragging=false;state.draggedEl=state.dragGhost=state.activeGrid=state.dragOverEl=null;document.body.style.userSelect='';document.body.style.cursor='';dragHandlers._positions.clear();},
         createGhost(original){ const ghost = original.cloneNode(true); ghost.classList.add('drag-ghost'); ghost.classList.remove('dragging'); ghost.style.width = original.offsetWidth + 'px'; ghost.style.height = original.offsetHeight + 'px'; document.body.appendChild(ghost); return ghost; },
         updateGhostPosition(x,y){ if (state.dragGhost){ state.dragGhost.style.left = (x - state.dragOffset.x) + 'px'; state.dragGhost.style.top  = (y - state.dragOffset.y) + 'px'; } },
         recordPositions() { if (!state.activeGrid) return; this._positions.clear(); [...state.activeGrid.children].forEach(c => { if (c !== state.draggedEl) { this._positions.set(c, c.getBoundingClientRect()); } }); },
         animateReorder() { if (!state.activeGrid) return; [...state.activeGrid.children].forEach(c => { if (c !== state.draggedEl) { const oldPos = this._positions.get(c); if (!oldPos) return; const newPos = c.getBoundingClientRect(); const dx = oldPos.left - newPos.left; const dy = oldPos.top - newPos.top; if (dx !== 0 || dy !== 0) { requestAnimationFrame(() => { c.style.transform = `translate(${dx}px, ${dy}px)`; c.style.transition = 'transform 0s'; requestAnimationFrame(() => { c.style.transform = ''; c.style.transition = 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)'; }); }); } } }); },
-        start(e, el){ e.preventDefault(); state.isAppDragging = true; state.draggedEl = el; state.activeGrid = el.closest('.app-grid'); if (!state.activeGrid) return; const rect = el.getBoundingClientRect(); const clientX = e.type.includes('touch') ? e.touches[0].clientX : e.clientX; const clientY = e.type.includes('touch') ? e.touches[0].clientY : e.clientY; state.dragOffset.x = clientX - rect.left; state.dragOffset.y = clientY - rect.top; requestAnimationFrame(() => { state.dragGhost = this.createGhost(el); this.updateGhostPosition(clientX, clientY); el.classList.add('dragging'); }); document.body.style.userSelect = 'none'; document.body.style.cursor = 'grabbing'; },
+        start(e, el){ e.preventDefault(); state.isAppDragging = true; state.draggedEl = el; state.activeGrid = el.closest('.app-grid'); if (!state.activeGrid) return; const rect = el.getBoundingClientRect(); const clientX = e.type.includes('touch') ? e.touches[0].clientX : e.clientX; const clientY = e.type.includes('touch') ? e.touches[0].clientY : e.clientY; state.dragOffset.x = clientX - rect.left; state.dragOffset.y = clientY - rect.top; requestAnimationFrame(() => { if(!state.isAppDragging||state.draggedEl!==el||!el.isConnected)return;state.dragGhost?.remove();state.dragGhost = this.createGhost(el); this.updateGhostPosition(clientX, clientY); el.classList.add('dragging'); }); document.body.style.userSelect = 'none'; document.body.style.cursor = 'grabbing'; },
         move: (e) => { if (!state.isAppDragging || !state.draggedEl) return; e.preventDefault(); const clientX = e.type.includes('touch') ? e.touches[0].clientX : e.clientX; const clientY = e.type.includes('touch') ? e.touches[0].clientY : e.clientY; dragHandlers.updateGhostPosition(clientX, clientY); const closest = dragHandlers.getClosestElement(clientX, clientY); const newTarget = closest ? closest.element : null; if (!newTarget) { const gridRect = state.activeGrid.getBoundingClientRect(); if (clientY > gridRect.top && clientY < gridRect.bottom && clientX > gridRect.left && clientX < gridRect.right) { if (state.draggedEl.nextSibling !== null) { dragHandlers.recordPositions(); state.activeGrid.appendChild(state.draggedEl); dragHandlers.animateReorder(); } } return; } if (newTarget === state.draggedEl) return; const rect = newTarget.getBoundingClientRect(); const isAfter = clientX > rect.left + rect.width / 2; let referenceNode = isAfter ? newTarget.nextSibling : newTarget; if (referenceNode !== state.draggedEl.nextSibling) { dragHandlers.recordPositions(); state.activeGrid.insertBefore(state.draggedEl, referenceNode); dragHandlers.animateReorder(); } },
-        end(){ if (!state.draggedEl) return; const finalRect = state.draggedEl.getBoundingClientRect(); if (state.dragGhost) { state.dragGhost.style.transition = 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)'; state.dragGhost.style.left = `${finalRect.left}px`; state.dragGhost.style.top = `${finalRect.top}px`; state.dragGhost.style.transform = 'scale(1) rotate(0deg)'; setTimeout(() => { if (state.dragGhost) state.dragGhost.remove(); state.draggedEl.classList.remove('dragging'); state.dragGhost = null; state.isAppDragging = false; state.draggedEl = null; state.activeGrid = null; state.dragOverEl = null; }, 250); } else { state.draggedEl.classList.remove('dragging'); state.isAppDragging = false; state.draggedEl = null; state.activeGrid = null; state.dragOverEl = null; } document.body.style.userSelect = ''; document.body.style.cursor = ''; dragHandlers.updateAppOrder(); },
+        end(){if(!state.draggedEl)return;dragHandlers.updateAppOrder();dragHandlers.reset();},
         getClosestElement(x, y) { if (!state.activeGrid) return null; const draggableElements = [...state.activeGrid.querySelectorAll('.app-icon-container:not(.dragging)')]; return draggableElements.reduce((closest, child) => { const box = child.getBoundingClientRect(); const centerX = box.left + box.width / 2; const centerY = box.top + box.height / 2; const distance = Math.sqrt(Math.pow(x - centerX, 2) + Math.pow(y - centerY, 2)); if (distance < closest.distance) { return { distance, element: child }; } else { return closest; } }, { distance: Number.POSITIVE_INFINITY, element: null }); },
-        updateAppOrder(){ const mainAppsOrderIds = Array.from(elements.appGrid.children).map(c => c.dataset.appId); const utilityAppsOrderIds = Array.from(elements.utilityAppGrid.children).map(c => c.dataset.appId); const allApps = [...homeApps, ...trashApps]; const reorderedMainApps = mainAppsOrderIds.map(id => allApps.find(a => a.id === id)).filter(Boolean); const reorderedUtilityApps = utilityAppsOrderIds.map(id => allApps.find(a => a.id === id)).filter(Boolean); homeApps = [...reorderedMainApps, ...reorderedUtilityApps]; }
+        updateAppOrder(){ const mainAppsOrderIds = Array.from(elements.appGrid.children).map(c => c.dataset.appId); const utilityAppsOrderIds = Array.from(elements.utilityAppGrid.children).map(c => c.dataset.appId); const allApps = [...homeApps, ...trashApps]; const reorderedMainApps = mainAppsOrderIds.map(id => allApps.find(a => a.id === id)).filter(Boolean); const reorderedUtilityApps = utilityAppsOrderIds.map(id => allApps.find(a => a.id === id)).filter(Boolean); homeApps = [...reorderedMainApps, ...reorderedUtilityApps];persistApps(); }
       };
 
       const keyboard = {
@@ -511,11 +518,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       const setupEventListeners = () => {
         elements.closeAppBtn.addEventListener('click', actions.closeApp);
-        const handleDragStart = (e) => { if (!state.isEditMode) return; if (e.type === 'mousedown' && e.button !== 0) return; const el = e.target.closest('.app-icon-container'); if (el) { dragHandlers.start(e, el); } };
+        const handleDragStart = (e) => { if (!state.isEditMode||e.target.closest('.delete-btn')) return; if (e.type === 'mousedown' && e.button !== 0) return; const el = e.target.closest('.app-icon-container'); if (el) { dragHandlers.start(e, el); } };
         elements.homeScreen.addEventListener('mousedown', handleDragStart);
         elements.homeScreen.addEventListener('touchstart', handleDragStart, { passive: false });
         document.addEventListener('mousemove', dragHandlers.move, { passive: false }); document.addEventListener('touchmove', dragHandlers.move, { passive: false });
-        document.addEventListener('mouseup', dragHandlers.end); document.addEventListener('touchend', dragHandlers.end);
+        document.addEventListener('mouseup', dragHandlers.end); document.addEventListener('touchend', dragHandlers.end);document.addEventListener('touchcancel',dragHandlers.reset);window.addEventListener('blur',dragHandlers.reset);
         document.addEventListener('click', (e) => { const insideIcon = e.target.closest('.app-icon-container'); const onDeleteBtn = e.target.closest('.delete-btn'); if (!state.isAppDragging && state.isEditMode && !insideIcon && !onDeleteBtn && !e.target.closest('.profile-header')) { actions.exitEditMode(); } }, true);
         elements.pageContentWrapper.addEventListener('click', (e) => { if (e.target.closest('#profile-pic-container')) MLGAccount.openSettings(); });
         elements.closeSettingsBtn.addEventListener('click', actions.closeSettingsModal);
@@ -681,5 +688,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       };
 
       window.addEventListener('mlg-profile-change',()=>{userProfile.name=MLGAccount.profile.name;userProfile.profilePic=MLGAccount.profile.photo||DEFAULT_PROFILE_PIC;userProfile.bio=MLGAccount.profile.bio||'';document.querySelector('.profile-header')?.remove();render.profileHeader();document.documentElement.style.setProperty('--presence',MLGProfile.statuses[MLGAccount.profile.presence||'online'][1]);});
+      window.MLGHome={get apps(){return homeApps.map(a=>({id:a.id,name:a.name,color:a.color,icon:a.icon}));},get catalog(){return catalog.map(a=>({id:a.id,name:a.name,color:a.color}));},open:actions.openApp,repaint:()=>{dragHandlers.reset();render.apps();},restore:actions.restoreApp};window.dispatchEvent(new Event('mlg-home-ready'));
       init(); document.documentElement.style.setProperty('--presence',MLGProfile.statuses[MLGAccount.profile.presence||'online'][1]);
     });

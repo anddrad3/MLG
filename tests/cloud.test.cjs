@@ -1,0 +1,195 @@
+const test = require("node:test"),
+  assert = require("node:assert/strict"),
+  fs = require("node:fs"),
+  os = require("node:os"),
+  path = require("node:path"),
+  crypto = require("node:crypto"),
+  { JSDOM, VirtualConsole } = require("jsdom"),
+  { IDBFactory } = require("fake-indexeddb"),
+  { createServer } = require("../server/index.cjs");
+async function fixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mlg-cloud-")),
+    server = createServer(
+      {
+        MLG_ACCOUNTS_ENABLED: "true",
+        MLG_DATA_DIR: dir,
+        PUBLIC_ORIGIN: "http://localhost",
+        SECURITY_LOG_ENABLED: "false",
+      },
+      () => {
+        throw Error("No paid calls");
+      },
+    );
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const base = "http://127.0.0.1:" + server.address().port;
+  let cookie = "";
+  const idb = new IDBFactory();
+  async function boot(storage = {}) {
+    const dom = new JSDOM("<html><body></body></html>", {
+      url: "http://localhost/",
+      runScripts: "outside-only",
+      pretendToBeVisual: true,
+      virtualConsole: new VirtualConsole(),
+    });
+    t.after(() => dom.window.close());
+    const w = dom.window;
+    Object.defineProperty(w, "crypto", { value: crypto.webcrypto });
+    w.TextEncoder = TextEncoder;
+    w.TextDecoder = TextDecoder;
+    w.AbortSignal = AbortSignal;
+    w.indexedDB = idb;
+    w.fetch = async (url, options = {}) => {
+      const res = await fetch(base + url, {
+        ...options,
+        headers: {
+          ...options.headers,
+          Origin: "http://localhost",
+          Cookie: cookie,
+        },
+      });
+      if (res.headers.get("set-cookie"))
+        cookie = res.headers.get("set-cookie").split(";")[0];
+      return res;
+    };
+    w.URL.createObjectURL = () => "blob:test";
+    w.URL.revokeObjectURL = () => {};
+    w.HTMLAnchorElement.prototype.click = () => {};
+    w.HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+    w.HTMLDialogElement.prototype.close = function () {
+      this.open = false;
+      this.dispatchEvent(new w.Event("close"));
+    };
+    for (const [k, v] of Object.entries(storage)) w.localStorage.setItem(k, v);
+    for (const f of [
+      "storage",
+      "credentials",
+      "pattern",
+      "profile",
+      "vault-crypto",
+      "cloud",
+    ])
+      w.eval(fs.readFileSync("assets/js/" + f + ".js", "utf8"));
+    await w.MLGCloud.ready;
+    return w;
+  }
+  return { server, boot };
+}
+test("cloud registration enrolls both methods, downloads recovery kit, persists ciphertext and restores across reload", async (t) => {
+  const { server, boot } = await fixture(t),
+    w = await boot();
+  const d = w.MLGCloud.login("register"),
+    f = d.querySelector("form");
+  assert.equal(d.querySelectorAll(".mlg-method-tabs button").length, 2);
+  f.elements.name.value = "Teste Nuvem";
+  f.elements.email.value = "cloud@example.test";
+  await f.onsubmit({ preventDefault() {} });
+  f.elements.password.value = f.elements.confirm.value = "V7!pR9#mK4$zL8";
+  await f.onsubmit({ preventDefault() {} });
+  f.elements.pin.value = f.elements.pinConfirm.value = "4829";
+  f.elements.recoveryAck.checked = true;
+  for (const container of ["[data-pattern]", "[data-confirm-pattern]"])
+    for (const n of [1, 2, 5, 9])
+      f.querySelector(container + ' [data-point="' + n + '"]').click();
+  await f.onsubmit({ preventDefault() {} });
+  assert.match(d.textContent, /Conta criada/);
+  const user = w.MLGCloud.user;
+  assert.ok(user?.id);
+  const registry = JSON.parse(w.localStorage.getItem("mlg.accounts.v2")),
+    p = registry.profiles[0];
+  assert.ok(p.pinHash && p.patternHash);
+  assert.equal(p.pinMode, "both");
+  assert.equal(JSON.stringify(p).includes("4829"), false);
+  w.MLGStorage.setItem("mlg.notes.v1", "Minha nota secreta 7823");
+  await w.MLGCloud.save();
+  assert.equal(
+    [...Array(w.localStorage.length)]
+      .map((_, i) => w.localStorage.getItem(w.localStorage.key(i)))
+      .some((s) => s.includes("Minha nota secreta")),
+    false,
+  );
+  const raw = server.identity.store.db
+    .prepare("SELECT content FROM vaults WHERE user_id=?")
+    .get(user.id).content;
+  assert.equal(raw.includes("Minha nota secreta"), false);
+  const stored = Object.fromEntries(
+    [...Array(w.localStorage.length)].map((_, i) => [
+      w.localStorage.key(i),
+      w.localStorage.getItem(w.localStorage.key(i)),
+    ]),
+  );
+  const reloaded = await boot(stored);
+  assert.equal(reloaded.MLGCloud.user.id, user.id);
+  assert.equal(
+    reloaded.MLGStorage.getItem("mlg.notes.v1"),
+    "Minha nota secreta 7823",
+  );
+});
+test("cloud access offers sign in and registration without an existing browser profile", async (t) => {
+  const { boot } = await fixture(t),
+    w = await boot(),
+    d = w.MLGCloud.login();
+  assert.ok(d.querySelector("input[name=email]"));
+  assert.ok(d.querySelector("[data-register]"));
+  assert.equal(
+    d.querySelector("[data-body] h3").textContent,
+    "Entre no seu espaço",
+  );
+  d.querySelector("[data-register]").click();
+  assert.equal(d.querySelector("[data-body] h3").textContent, "Crie sua conta");
+  d.querySelector(".mlg-method-tabs button").click();
+  assert.equal(
+    d.querySelector("[data-body] h3").textContent,
+    "Entre no seu espaço",
+  );
+  assert.equal(d.querySelectorAll("[data-auth-pane]").length, 1);
+});
+
+test("temporary vault failure preserves an encrypted draft and explicit flush retries it", async (t) => {
+  const { server, boot } = await fixture(t),
+    w = await boot(),
+    d = w.MLGCloud.login("register"),
+    f = d.querySelector("form");
+  f.elements.name.value = "Retry Test";
+  f.elements.email.value = "retry@example.test";
+  await f.onsubmit({ preventDefault() {} });
+  f.elements.password.value = f.elements.confirm.value = "V7!pR9#mK4$zL8";
+  await f.onsubmit({ preventDefault() {} });
+  f.elements.pin.value = f.elements.pinConfirm.value = "4829";
+  f.elements.recoveryAck.checked = true;
+  for (const target of ["[data-pattern]", "[data-confirm-pattern]"])
+    for (const n of [1, 2, 5, 9])
+      f.querySelector(target + ' [data-point="' + n + '"]').click();
+  await f.onsubmit({ preventDefault() {} });
+  const fetchOK = w.fetch;
+  let failed = false;
+  w.fetch = async (url, options) => {
+    if (url === "/api/vault" && options?.method === "POST" && !failed) {
+      failed = true;
+      throw Error("offline");
+    }
+    return fetchOK(url, options);
+  };
+  w.MLGStorage.setItem("mlg.notes.v1", "draft retained");
+  await assert.rejects(w.MLGCloud.save(), /offline/);
+  assert.match(
+    w.document.getElementById("mlg-sync-status").textContent,
+    /Rascunho cifrado/,
+  );
+  await w.MLGCloud.flush();
+  assert.equal(
+    w.document.getElementById("mlg-sync-status").dataset.state,
+    "saved",
+  );
+  const row = server.identity.store.db
+    .prepare("SELECT content,revision FROM vaults WHERE user_id=?")
+    .get(w.MLGCloud.user.id);
+  assert.equal(row.revision, 2);
+  assert.ok(!row.content.includes("draft retained"));
+});

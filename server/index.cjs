@@ -47,29 +47,32 @@ function authorized(req) {
   return true;
 }
 function createServer(env = process.env, upstreamFetch = fetch) {
+  const identity=env.MLG_ACCOUNTS_ENABLED==='true'?require('./identity.cjs').createIdentity(env,{body,json,upstreamFetch}):null;
   const origin = env.PUBLIC_ORIGIN || `http://127.0.0.1:${env.PORT || 3000}`;
   const isSecure = origin.startsWith('https://');
   const publicAI=env.AI_PUBLIC_ENABLED==='true';
   const configured = Boolean(env.GEMINI_API_KEY && (publicAI || env.AI_ACCESS_TOKEN?.length >= 24));
   const server=http.createServer(async (req, res) => {
+    const nonce=crypto.randomBytes(18).toString('base64');
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Referrer-Policy','same-origin');
     res.setHeader('X-Frame-Options','DENY');
     res.setHeader('Permissions-Policy','microphone=(self), camera=(), geolocation=()');
     if (isSecure) res.setHeader('Strict-Transport-Security','max-age=31536000');
-    // Legacy Tailwind and inline handlers are retained; restrict objects, frames and form targets.
-    res.setHeader('Content-Security-Policy', "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
+    res.setHeader('Content-Security-Policy', `default-src 'self'; script-src 'self' 'nonce-${nonce}'; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://unpkg.com; img-src 'self' data: blob: https://placehold.co; font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com; connect-src 'self'; media-src 'self' blob: data:; frame-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'`);
     let url;
     try {url = new URL(req.url,'http://local');} catch {return json(res,400,{error:'URL inválida.'});}
     if (url.pathname.startsWith('/api/')) {
       res.on('finish',()=>{if(res.statusCode>=400&&env.SECURITY_LOG_ENABLED!=='false'&&rateLimit('security-log:'+res.statusCode,10))console.warn(JSON.stringify({event:'api_rejected',status:res.statusCode,at:new Date().toISOString()}));});
-      if (req.method === 'GET' && url.pathname === '/api/config') return json(res,200,{apiVersion:'2026-11-30',aiConfigured:configured,publicAI,authenticated:authorized(req)});
+      if (req.method === 'GET' && url.pathname === '/api/config') return json(res,200,{apiVersion:'2.0.0',accountsEnabled:!!identity,aiConfigured:configured,publicAI,authenticated:identity?!!identity.session(req):authorized(req)});
+      if(identity&&await identity.handle(req,res,url))return;
       if (req.method !== 'POST') return json(res,405,{error:'Método não permitido.'});
       if (req.headers.origin !== origin || req.headers['sec-fetch-site'] === 'cross-site') return json(res,403,{error:'Origem não permitida.'});
       if (!configured) return json(res,503,{error:'A IA ainda não foi configurada no servidor.'});
       const ip = req.socket.remoteAddress || 'unknown';
       try {
         if (url.pathname === '/api/session') {
+          if(identity){if(!identity.session(req))return json(res,401,{error:'Entre na sua conta MLG.'});return json(res,200,{ok:true});}
           if (!rateLimit(`login:${ip}`,5,300000)) return json(res,429,{error:'Aguarde alguns minutos para tentar novamente.'});
           const payload = await body(req);
           if (!publicAI && (typeof payload.accessCode !== 'string' || !crypto.timingSafeEqual(hash(payload.accessCode), hash(env.AI_ACCESS_TOKEN)))) return json(res,401,{error:'O acesso público à IA ainda não foi habilitado pelo proprietário.'});
@@ -81,7 +84,7 @@ function createServer(env = process.env, upstreamFetch = fetch) {
           return json(res,200,{ok:true});
         }
         if (url.pathname !== '/api/command') return json(res,404,{error:'Rota não encontrada.'});
-        if (!authorized(req)) return json(res,401,{error:'Autorize o acesso à IA deste servidor.'});
+        if (!(identity?identity.session(req):authorized(req))) return json(res,401,{error:'Entre na sua conta para usar a IA.'});
         if (!rateLimit(`ai:${ip}`,15) || !rateLimit('ai:global',100)) return json(res,429,{error:'Limite de pedidos atingido. Aguarde um minuto.'});
         const payload = await body(req,1450000);
         const audio=payload.audio;
@@ -129,7 +132,7 @@ function createServer(env = process.env, upstreamFetch = fetch) {
     let pathname;
     try {pathname = decodeURIComponent(url.pathname);} catch {return json(res,400,{error:'Caminho inválido.'});}
     if (pathname.endsWith('/')) pathname += 'index.html';
-    const allowed = /^\/(?:index\.html|(?:financeiro|access|profile|graphs)\/(?:index|financeiro)\.html|assets\/(?:css|js)\/[a-z0-9-]+\.(?:css|js)|assets\/icons\/finance\.svg|assets\/vendor\/(?:xlsx\.full|exceljs)\.min\.js|assets\/logo\.png)$/;
+    const allowed = /^\/(?:index\.html|(?:financeiro|access|profile|graphs|admin)\/(?:index|financeiro)\.html|assets\/(?:css|js)\/[a-z0-9-]+\.(?:css|js)|assets\/icons\/finance\.svg|assets\/vendor\/(?:xlsx\.full|exceljs|lucide|cropper|chart|jspdf|jspdf-autotable)\.min\.js|assets\/logo\.png)$/;
     if (!allowed.test(pathname)) return json(res,404,{error:'Arquivo não encontrado.'});
     try {
       const filename = path.join(root,pathname);
@@ -138,10 +141,12 @@ function createServer(env = process.env, upstreamFetch = fetch) {
       const content = await fs.readFile(actual);
       const mime = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.svg':'image/svg+xml'}[path.extname(actual)];
       res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-cache'});
-      res.end(req.method === 'HEAD' ? undefined : content);
+      const output=path.extname(actual)==='.html'?content.toString('utf8').replace(/<script\b/g,'<script nonce="'+nonce+'"'):content;
+      res.end(req.method === 'HEAD' ? undefined : output);
     } catch {json(res,404,{error:'Arquivo não encontrado.'});}
   });
   server.headersTimeout=15000;server.requestTimeout=30000;server.maxHeadersCount=100;
+  if(identity){server.identity=identity;server.on('close',()=>identity.close());}
   return server;
 }
 if (require.main === module) {
