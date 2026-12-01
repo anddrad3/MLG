@@ -400,6 +400,13 @@
           body.querySelector("[data-photo]"),
           migration?.profile.photo || "",
         );
+        if (!migration && registry().profiles.some((p) => !p.cloud)) {
+          const legacy = document.createElement("button");
+          legacy.type = "button";
+          legacy.textContent = "Trazer dados de um perfil antigo";
+          legacy.onclick = migrateLegacy;
+          body.querySelector("[data-step-one]").append(legacy);
+        }
         if (migration) form.elements.name.value = migration.profile.name;
         pattern = MLGPattern(body.querySelector("[data-pattern]"));
         confirmPattern = MLGPattern(
