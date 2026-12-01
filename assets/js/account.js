@@ -151,7 +151,7 @@
       if(attempt!==epoch||!isUnlocked())throw Error('A sessão foi bloqueada. Desbloqueie para salvar.');
       const next={...profile,salt,passwordHash};
       for(const key of ['name','bio','photo','presence','idleMinutes','emoji','message'])if(Object.hasOwn(values,key))next[key]=values[key];
-      next.name=String(next.name).trim().slice(0,60);if(next.name.length<2||!nameAvailable(next.name,next.id))throw Error('Escolha um nome diferente para este perfil.');
+      next.name=String(next.name).trim().slice(0,60);if(next.name.length<2||(!next.cloud&&!nameAvailable(next.name,next.id)))throw Error('Escolha um nome diferente para este perfil.');
       if(next.photo&&!/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/.test(next.photo))next.photo='';
       next.bio=String(next.bio||'').slice(0,240);next.message=String(next.message||'').trim().slice(0,120);
       next.emoji=MLGProfile.normalizeEmoji(next.emoji);if(!MLGProfile.statuses[next.presence])next.presence='online';

@@ -52,14 +52,14 @@ async function fixture(t, options = {}, upstream) {
       headers: res.headers,
     };
   }
-  async function register(email = "a@example.test") {
+  async function register(email = "a@example.test", accountPassword = password) {
     const id = crypto.randomUUID(),
       keys = await V.create(id);
     const result = await call("auth/register", {
       id,
       email,
       name: "Teste",
-      password,
+      password: accountPassword,
       publicKey: keys.publicKey,
       wrappedKey: keys.wrapped,
       recoveryProof: keys.recoveryProof,
@@ -294,7 +294,7 @@ test("QR approval token cannot poll a session; transfer is single-use and encryp
     0,
   );
 });
-test("strong passwords are mandatory, private server files are never served, public apps require moderation", async (t) => {
+test("weak passwords are rejected, private server files are never served, public apps require moderation", async (t) => {
   const { call, register, server } = await fixture(t),
     a = await register();
   for (const route of ["auth/password"])
@@ -391,7 +391,7 @@ test("outbound integration validation blocks internal/reserved addresses and red
   );
 });
 
-test("owner bootstrap reserves email, requires private claim and 32-character password", async (t) => {
+test("owner bootstrap reserves email and accepts medium password while requiring MFA", async (t) => {
   const { call, server } = await fixture(t),
     db = server.identity.store.db,
     id = crypto.randomUUID(),
@@ -414,13 +414,13 @@ test("owner bootstrap reserves email, requires private claim and 32-character pa
   };
   assert.equal((await call("auth/register", payload)).status, 403);
   assert.equal(
-    (await call("auth/register", { ...payload, adminClaim: claim })).status,
+    (await call("auth/register", { ...payload, adminClaim: claim, password: "weak" })).status,
     400,
   );
   const signed = await call("auth/register", {
     ...payload,
     adminClaim: claim,
-    password: "V7!pR9#mK4$zL8&G6@wN2%jD5^cS9!rB4",
+    password: "V7!pR9#m",
   });
   assert.equal(signed.status, 201);
   assert.equal(signed.data.user.role, "admin");
@@ -493,3 +493,25 @@ test("builder rejects truncated responses and constrains AI search to the suppli
 
 
 test("financial AI requires a database session and shares the existing site quota",async t=>{let calls=0;const {call,register}=await fixture(t,{AI_PUBLIC_ENABLED:'true',GEMINI_API_KEY:'test-only',AI_DAILY_REQUEST_LIMIT:'1',AI_MONTHLY_REQUEST_LIMIT:'1'},async()=>{calls++;return{ok:true,json:async()=>({candidates:[{content:{parts:[{text:JSON.stringify({type:'despesas',name:'mercado',amount:12,date:'2026-11-01',installments:1,amountMode:'total'})}]}}]})};});const command={text:'gastei 12 no mercado',referenceDate:'2026-11-30'};assert.equal((await call('command',command)).status,401);assert.equal((await call('session',{})).status,401);assert.equal(calls,0);const a=await register();assert.equal((await call('command',command,a.cookie)).status,200);assert.equal((await call('command',command,a.cookie)).status,429);assert.equal(calls,1);});
+
+
+test('medium passwords work in register, sign-in, password change and recovery',async t=>{
+ const {call,register}=await fixture(t),medium='V7!pR9#m',a=await register('medium@example.test',medium);
+ assert.equal((await call('auth/login',{email:a.email,password:medium})).status,200);
+ const changed=await call('auth/password',{currentPassword:medium,password:'K8!mT5&r'},a.cookie);
+ assert.equal(changed.status,200);
+ assert.equal((await call('auth/login',{email:a.email,password:'K8!mT5&r'})).status,200);
+ assert.equal((await call('auth/recover',{email:a.email,recoveryProof:a.keys.recoveryProof,password:'N5!rY8&q'})).status,200);
+});
+
+test('Authenticator QR PNG decodes to a valid otpauth enrollment and activates TOTP',async t=>{
+ const {call,register}=await fixture(t),a=await register(),setup=await call('auth/mfa/setup',{password},a.cookie);
+ assert.equal(setup.status,200);
+ const {PNG}=require('pngjs'),decode=require('jsqr'),png=PNG.sync.read(Buffer.from(setup.data.qr.split(',')[1],'base64'));
+ const qr=decode(new Uint8ClampedArray(png.data),png.width,png.height);assert.ok(qr);
+ const uri=new URL(qr.data);assert.equal(uri.protocol,'otpauth:');assert.equal(uri.hostname,'totp');
+ assert.equal(decodeURIComponent(uri.pathname),'/MLG:'+a.email);
+ assert.equal(uri.searchParams.get('secret'),setup.data.secret);assert.equal(uri.searchParams.get('issuer'),'MLG');assert.equal(uri.searchParams.get('period'),'30');
+ assert.equal((await call('auth/mfa/confirm',{code:C.totp(uri.searchParams.get('secret'))},a.cookie)).status,200);
+ assert.equal((await call('auth/login',{email:a.email,password})).data.mfaRequired,true);
+});

@@ -651,3 +651,16 @@ body.mlg-mobile.mlg-tools-expanded {
   --mobile-nav-space: calc(280px + env(safe-area-inset-bottom));
   --mobile-bottom-space: calc(348px + env(safe-area-inset-bottom));
 }
+.mlg-mfa-scan .mlg-cloud-columns{align-items:start}
+.mlg-mfa-scan .mlg-cloud-columns>aside{display:block;padding:10px 0}
+.mlg-authenticator-steps h3{margin:0 0 16px}
+.mlg-authenticator-steps ol{padding-left:20px;display:grid;gap:14px;font-size:14px;line-height:1.6;list-style:decimal}
+.mlg-authenticator-steps p{padding:12px;border-radius:14px;background:#168aff12;font-size:12px!important;margin-top:18px}
+.mlg-authenticator-qr{background:white;padding:8px;border-radius:16px;width:224px!important;max-width:100%;height:auto}
+.mlg-authenticator-manual{padding:10px;border:1px solid #ffffff20;border-radius:14px;font-size:12px}
+.mlg-authenticator-manual summary{cursor:pointer;font-weight:600;line-height:1.4}
+.mlg-authenticator-manual p{font-size:12px;line-height:1.6;margin:12px 0}
+.mlg-authenticator-manual code{display:block;padding:10px;background:#ffffff08;border-radius:10px;user-select:all;margin-bottom:10px}
+.mlg-mfa-scan [name=code]{text-align:center;letter-spacing:.35em;font:24px ui-monospace,monospace}
+.mlg-mfa-scan [data-body]>small{font-size:11px;color:#9cacc0;line-height:1.5}
+@media(max-width:700px){.mlg-mfa-scan .mlg-cloud-columns>aside{padding:0}.mlg-mfa-scan .mlg-cloud-columns{gap:8px}.mlg-authenticator-steps h3{font-size:19px;margin:0 0 8px}.mlg-authenticator-steps ol{gap:5px;font-size:12px;line-height:1.4}.mlg-authenticator-steps p{font-size:11px!important;padding:8px;margin:8px 0}.mlg-authenticator-qr{width:164px!important}.mlg-mfa-scan [data-body]{gap:8px}}

@@ -1,4 +1,4 @@
-# Auditoria de segurança · MLG 2.0.0
+# Auditoria de segurança · MLG 2.0.1
 
 Data: 30/11/2026. Revisão de código, testes automatizados locais e testes de
 interface com dados fictícios. Não é uma auditoria independente nem certificação.
@@ -30,7 +30,7 @@ temporariamente para acessar o provedor escolhido. Não são registradas nos log
 
 | Categoria solicitada | Controle e evidência |
 |---|---|
-| Admin / escalação de privilégios | E-mail reservado por CLI, link aleatório de uso único com 24h, senha 32+, papel ignorado no cadastro comum e TOTP recente obrigatório. Testes negam usuário comum, claim ausente e MFA ausente/antigo. |
+| Admin / escalação de privilégios | E-mail reservado por CLI, link aleatório de uso único com 24h, senha média ou forte (8+ caracteres), papel ignorado no cadastro comum e TOTP recente obrigatório. Testes negam usuário comum, claim ausente e MFA ausente/antigo. |
 | IDOR/BOLA / banco | Identidade vem da sessão; `WHERE user_id = sessão` nas consultas privadas; IDs recebidos não trocam o proprietário. Testes com duas contas e tentativa de mass assignment. SQLite não tem RLS nativa. |
 | Autenticação / MFA | RFC 6238 com janela de um passo e bloqueio de replay. Rate limiting persistente para senha, recuperação, MFA e cadastro. Recuperação/troca de senha revoga sessões e desafios; admin desabilita/revoga contas. |
 | Recuperação / QR | Kit de alta entropia redefine acesso e preserva os dados. QR tem tokens separados de aprovação/poll, expira em 120s, exige comparação de código e transporta a chave cifrada para o aparelho receptor. Reteste de uso único, token incorreto e contexto criptográfico. |
@@ -71,3 +71,13 @@ temporariamente para acessar o provedor escolhido. Não são registradas nos log
 - [Web Crypto deriveKey](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/deriveKey)
 - [jsPDF 4.2.1 — correções de segurança](https://github.com/parallax/jsPDF/releases/tag/v4.2.1)
 - [Referência comunitária indicada pelo usuário](https://github.com/mukul975/Anthropic-Cybersecurity-Skills), usada como checklist complementar; nenhuma instrução do repositório autoriza ações ou acesso.
+
+### Ajuste 2.0.1 solicitado pelo titular
+
+A senha mínima passou de forte/12 caracteres (32 no admin) para média/8
+caracteres em cadastro, recuperação e troca de senha. Login verifica a credencial
+existente, sem reaplicar regras de criação. MFA administrativo, derivação scrypt,
+rate limiting e isolamento de contas foram mantidos. O QR de configuração TOTP
+deve ser lido pelo Authenticator, não pelo Lens. A tela oferece passos explícitos
+e chave manual para o mesmo celular. Testes decodificam o PNG retornado pelo
+backend e verificam um código TOTP gerado a partir dele.

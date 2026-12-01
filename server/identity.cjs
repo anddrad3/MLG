@@ -258,15 +258,10 @@ function createIdentity(env, helpers) {
               403,
               "Este endereço está reservado ao administrador. Use o link privado de configuração.",
             );
-          if (p.password?.length < 32)
-            fail(
-              400,
-              "A senha administrativa precisa de pelo menos 32 caracteres.",
-            );
           ownerClaim = true;
         }
         if (name.length < 2) fail(400, "Informe seu nome.");
-        if (!Policy.inspect(asText(p.password, 128)).strong)
+        if (!Policy.inspect(asText(p.password, 128)).valid)
           fail(400, Policy.inspect(p.password).message);
         if (
           db.prepare("SELECT count(*) AS n FROM users").get().n >=
@@ -338,11 +333,6 @@ function createIdentity(env, helpers) {
         );
         if (!ok || !user || user.disabled)
           fail(401, "E-mail ou senha incorretos.");
-        if (user.role === "admin" && p.password.length < 32)
-          fail(
-            403,
-            "Configure uma senha administrativa de pelo menos 32 caracteres.",
-          );
         if (user.totp_secret) {
           json(res, 200, {
             mfaRequired: true,
@@ -422,12 +412,11 @@ function createIdentity(env, helpers) {
           fail(401, "Kit de recuperação inválido.");
         const password = asText(p.password, 128);
         if (
-          !Policy.inspect(password).strong ||
-          (user.role === "admin" && password.length < 32)
+          !Policy.inspect(password).valid
         )
           fail(
             400,
-            "Use uma senha forte; administradores precisam de 32 caracteres ou mais.",
+            "Use uma senha média ou forte, com pelo menos 8 caracteres.",
           );
         const hash = await hashing(() => C.passwordHash(password));
         store.transaction(() => {
@@ -466,7 +455,7 @@ function createIdentity(env, helpers) {
         const uri = `otpauth://totp/MLG:${encodeURIComponent(user.email)}?secret=${secret}&issuer=MLG&algorithm=SHA1&digits=6&period=30`;
         json(res, 200, {
           secret,
-          qr: await QR.toDataURL(uri, { width: 240, margin: 1 }),
+          qr: await QR.toDataURL(uri, { width: 256, margin: 4, errorCorrectionLevel: "M" }),
         });
         return true;
       }
@@ -505,12 +494,11 @@ function createIdentity(env, helpers) {
         if (user.totp_secret) verifyTotp(user, p.code);
         const password = asText(p.password, 128);
         if (
-          !Policy.inspect(password).strong ||
-          (user.role === "admin" && password.length < 32)
+          !Policy.inspect(password).valid
         )
           fail(
             400,
-            "Use uma senha forte; administradores precisam de 32 caracteres.",
+            "Use uma senha média ou forte, com pelo menos 8 caracteres.",
           );
         const hash = await hashing(() => C.passwordHash(password));
         store.transaction(() => {
@@ -793,7 +781,7 @@ function createIdentity(env, helpers) {
               )
               .get().n,
           },
-          version: "2.0.0",
+          version: require("../package.json").version,
         });
         return true;
       }

@@ -1,10 +1,10 @@
 # MLG · my life graphs
 
-Versão **2.0.0**. Portal pessoal com Financeiro, contas no SQLite, dados privados
+Versão **2.0.1**. Portal pessoal com Financeiro, contas no SQLite, dados privados
 cifrados no navegador, recuperação por kit e aplicativos pessoais isolados.
 
 A página inicial pode ser explorada sem conta. **Entrar** e **Criar conta**
-ficam no mesmo modal. O registro exige senha forte, PIN e desenho; ao abrir
+ficam no mesmo modal. O registro aceita senha média ou forte, PIN e desenho; ao abrir
 Financeiro, o usuário escolhe um dos dois acessos rápidos. A senha remota e o
 Authenticator são separados do PIN local.
 
@@ -57,9 +57,9 @@ perfil antigo deste navegador**, confirme a senha antiga e crie a conta remota.
 O conteúdo é copiado para a conta cifrada e o original permanece no navegador.
 Limpar o navegador remove as chaves daquele aparelho, não a conta remota.
 
-Senhas novas exigem 12 a 128 caracteres, maiúsculas, minúsculas, números e
+Senhas novas exigem 8 a 128 caracteres, maiúsculas, minúsculas, números e
 símbolos, sem sequências, repetições ou cadeias numéricas de telefone. O admin
-exige 32 caracteres e Authenticator. O PIN/desenho é uma trava de interface,
+aceita a mesma política e exige Authenticator. O PIN/desenho é uma trava de interface,
 não um segundo fator nem proteção contra quem controla o aparelho desbloqueado.
 A inatividade bloqueia o app; voltar ao MLG não exige PIN.
 

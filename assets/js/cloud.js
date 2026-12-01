@@ -391,10 +391,9 @@
       signUp.setAttribute("aria-pressed", String(mode === "register"));
       if (mode === "register") {
         body.innerHTML =
-          '<div class="mlg-auth-heading"><h3>Crie sua conta</h3><p data-step>1 de 3 · Identidade</p></div><fieldset data-step-one><label>Nome<input name="name" minlength="2" maxlength="60" required autocomplete="name"></label><label>E-mail<input name="email" type="email" required autocomplete="email"></label><div data-photo></div></fieldset><fieldset data-step-two hidden disabled><label>Senha forte<input name="password" type="password" minlength="12" maxlength="128" required autocomplete="new-password"></label><label>Repita a senha<input name="confirm" type="password" required autocomplete="new-password"></label><div data-strength></div><button type="button" data-suggest>Sugerir senha</button></fieldset><fieldset data-step-three hidden disabled><p>Cadastre os dois. Ao abrir um app, escolha qual usar.</p><div class="mlg-two"><label>PIN · 4 dígitos<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required></label><label>Repita o PIN<input name="pinConfirm" type="password" inputmode="numeric" maxlength="4" required></label></div><div class="mlg-two"><div><small>Desenho · 4 ou mais pontos</small><div data-pattern></div></div><div><small>Repita o desenho</small><div data-confirm-pattern></div></div></div><label class="mlg-ack"><input type="checkbox" name="recoveryAck" required> Vou baixar e guardar meu kit secreto de recuperação.</label></fieldset><button class="mlg-primary" type="submit">Continuar →</button><button type="button" data-back>Já tenho conta</button>';
+          '<div class="mlg-auth-heading"><h3>Crie sua conta</h3><p data-step>1 de 3 · Identidade</p></div><fieldset data-step-one><label>Nome<input name="name" minlength="2" maxlength="60" required autocomplete="name"></label><label>E-mail<input name="email" type="email" required autocomplete="email"></label><div data-photo></div></fieldset><fieldset data-step-two hidden disabled><label>Senha · média ou forte<input name="password" type="password" minlength="8" maxlength="128" required autocomplete="new-password"></label><label>Repita a senha<input name="confirm" type="password" required autocomplete="new-password"></label><div data-strength></div><button type="button" data-suggest>Sugerir senha</button></fieldset><fieldset data-step-three hidden disabled><p>Cadastre os dois. Ao abrir um app, escolha qual usar.</p><div class="mlg-two"><label>PIN · 4 dígitos<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required></label><label>Repita o PIN<input name="pinConfirm" type="password" inputmode="numeric" maxlength="4" required></label></div><div class="mlg-two"><div><small>Desenho · 4 ou mais pontos</small><div data-pattern></div></div><div><small>Repita o desenho</small><div data-confirm-pattern></div></div></div><label class="mlg-ack"><input type="checkbox" name="recoveryAck" required> Vou baixar e guardar meu kit secreto de recuperação.</label></fieldset><button class="mlg-primary" type="submit">Continuar →</button><button type="button" data-back>Já tenho conta</button>';
         if (adminClaim) {
           form.elements.email.value = "mylifegraphs@gmail.com";
-          form.elements.password.minLength = 32;
         }
         photo = MLGProfile.photoPicker(
           body.querySelector("[data-photo]"),
@@ -454,7 +453,7 @@
               return;
             }
             const policy = MLGCredentials.inspect(f.password.value);
-            if (!policy.strong) throw Error(policy.message);
+            if (!policy.valid) throw Error(policy.message);
             if (f.password.value !== f.confirm.value)
               throw Error("As senhas não coincidem.");
             if (step === 2) {
@@ -552,7 +551,7 @@
         };
       } else if (mode === "recover") {
         body.innerHTML =
-          '<h3>Recuperar acesso</h3><p>Selecione o kit baixado no cadastro. A chave fica neste aparelho.</p><label>Kit de recuperação<input name="kit" type="file" accept="application/json,.json" required></label><label>Nova senha<input name="password" type="password" minlength="12" maxlength="128" required></label><label>Repita a senha<input name="confirm" type="password" required></label><div data-strength></div><button class="mlg-primary">Recuperar minha conta</button><button type="button" data-back>Voltar</button>';
+          '<h3>Recuperar acesso</h3><p>Selecione o kit baixado no cadastro. A chave fica neste aparelho.</p><label>Kit de recuperação<input name="kit" type="file" accept="application/json,.json" required></label><label>Nova senha<input name="password" type="password" minlength="8" maxlength="128" required></label><label>Repita a senha<input name="confirm" type="password" required></label><div data-strength></div><button class="mlg-primary">Recuperar minha conta</button><button type="button" data-back>Voltar</button>';
         strength(form.elements.password, body.querySelector("[data-strength]"));
         body.querySelector("[data-back]").onclick = () => {
           mode = "login";
@@ -783,11 +782,18 @@
     const d = modal("Proteja sua conta"),
       body = d.querySelector("[data-body]");
     body.innerHTML =
-      '<p>Use Google Authenticator, Microsoft Authenticator ou outro app compatível.</p><label>Senha atual<input name="password" type="password" required></label><label>Authenticator atual, se já ativado<input name="code" inputmode="numeric" maxlength="6"></label><button class="mlg-primary">Configurar Authenticator</button>';
+      '<h3>Conecte seu Authenticator</h3><p>Abra o aplicativo Google Authenticator ou Microsoft Authenticator no celular. Na próxima etapa, você adicionará a conta MLG dentro dele.</p><label>Senha da conta MLG<input name="password" type="password" required autocomplete="current-password"></label><label data-current-mfa>Código do Authenticator já conectado<input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><button class="mlg-primary">Continuar · mostrar QR</button>';
+    body.querySelector('[data-current-mfa]').hidden = !user?.mfa;
+    body.querySelector('[name=code]').required = !!user?.mfa;
     eyes(body);
-    let pending = false;
+    let pending = false, busy = false;
     d.querySelector("form").onsubmit = async (e) => {
       e.preventDefault();
+      if (busy) return;
+      busy = true;
+      const submit = body.querySelector('.mlg-primary');
+      submit.disabled = true;
+      d.querySelector('[data-error]').textContent = '';
       try {
         const f = d.querySelector("form").elements;
         if (!pending) {
@@ -799,19 +805,40 @@
           const img = document.createElement("img");
           img.src = result.qr;
           img.alt = "Código QR do Authenticator";
+          img.className = 'mlg-authenticator-qr';
+          const instructions = document.createElement('div');
+          instructions.className = 'mlg-authenticator-steps';
+          instructions.innerHTML = '<h3>Leia dentro do Authenticator</h3><ol><li>Abra <strong>Google Authenticator</strong> → <strong>+</strong> → <strong>Ler um código QR</strong>.</li><li>Aponte o leitor do aplicativo para este QR.</li><li>Digite abaixo os 6 números que aparecerem na conta <strong>MLG</strong>.</li></ol><p>Se abrir uma pesquisa no Google, você usou a câmera ou o Lens. Volte e use o leitor dentro do Authenticator.</p>';
+          const manual = document.createElement('details');
+          manual.className = 'mlg-authenticator-manual';
+          const summary = document.createElement('summary');
+          summary.textContent = 'Estou no mesmo celular / inserir chave manualmente';
+          const help = document.createElement('p');
+          help.textContent = 'No Google Authenticator, toque em + → Inserir chave de configuração. Nome: MLG (' + user.email + '). Tipo: Baseada no tempo. Cole a chave abaixo. Não cole no Google nem envie a ninguém.';
           const code = document.createElement("code");
           code.textContent = result.secret;
+          const copy = document.createElement('button');
+          copy.type = 'button'; copy.textContent = 'Copiar chave de configuração';
+          copy.onclick = async () => { try { await navigator.clipboard.writeText(result.secret); copy.textContent = 'Chave copiada · cole no Authenticator'; } catch { copy.textContent = 'Selecione a chave acima e copie manualmente'; } };
+          manual.append(summary, help, code, copy);
+          manual.addEventListener('toggle', () => { img.hidden = manual.open; });
           const label = document.createElement("label");
-          label.textContent = "Código de 6 dígitos";
+          label.textContent = "Código de 6 dígitos exibido no Authenticator";
           const input = document.createElement("input");
           input.name = "code";
           input.inputMode = "numeric";
           input.maxLength = 6;
+          input.minLength = 6; input.pattern = '[0-9]{6}'; input.required = true;
+          input.autocomplete = 'one-time-code';
           label.append(input);
+          const hint = document.createElement('small');
+          hint.textContent = 'O código muda a cada 30 segundos. Se for recusado, aguarde o próximo e confira o horário automático do celular.';
           const b = document.createElement("button");
           b.className = "mlg-primary";
           b.textContent = "Confirmar e ativar";
-          body.append(img, code, label, b);
+          d.classList.add('mlg-mfa-scan');
+          d.querySelector('aside').replaceChildren(instructions);
+          body.append(img, manual, label, hint, b);
           pending = true;
         } else {
           await api("auth/mfa/confirm", { code: f.code.value });
@@ -821,6 +848,9 @@
         }
       } catch (e) {
         d.querySelector("[data-error]").textContent = e.message;
+      } finally {
+        busy = false;
+        if (submit.isConnected) submit.disabled = false;
       }
     };
   }

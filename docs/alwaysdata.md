@@ -15,8 +15,7 @@ PUBLIC_ORIGIN=https://matityahu.alwaysdata.net node scripts/owner-setup.cjs myli
 ```
 
 O arquivo contém uma credencial privada de uso único, válida por 24 horas.
-Não publique o link. O titular deve abrir a tela, definir senha forte de 32+
-caracteres, PIN e desenho, guardar o kit e ativar Authenticator. O script recusa
+Não publique o link. O titular deve abrir a tela, definir senha média ou forte (mínimo 8 caracteres), PIN e desenho, guardar o kit e ativar Authenticator. O script recusa
 promover automaticamente uma conta existente.
 
 ## Configuração do site
@@ -37,7 +36,7 @@ Com contas habilitadas, `AI_PUBLIC_ENABLED` não autoriza visitantes anônimos:
 `/api/command` e `/api/session` exigem sessão autenticada no SQLite. A chave
 extra `AI_ACCESS_TOKEN` não é pedida na interface.
 
-Reinicie somente o site MLG. Verifique `/api/config` (versão 2.0.0 e
+Reinicie somente o site MLG. Verifique `/api/config` (versão 2.0.1 e
 accountsEnabled=true), home/financeiro/admin e negativa de acesso anônimo ao
 vault/admin. `.env`, `.git`, `data/identity.sqlite` e backend devem retornar 404.
 

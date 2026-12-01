@@ -90,7 +90,7 @@ test("cloud registration enrolls both methods, downloads recovery kit, persists 
   f.elements.name.value = "Teste Nuvem";
   f.elements.email.value = "cloud@example.test";
   await f.onsubmit({ preventDefault() {} });
-  f.elements.password.value = f.elements.confirm.value = "V7!pR9#mK4$zL8";
+  f.elements.password.value = f.elements.confirm.value = "V7!pR9#m";
   await f.onsubmit({ preventDefault() {} });
   f.elements.pin.value = f.elements.pinConfirm.value = "4829";
   f.elements.recoveryAck.checked = true;
@@ -130,6 +130,18 @@ test("cloud registration enrolls both methods, downloads recovery kit, persists 
     reloaded.MLGStorage.getItem("mlg.notes.v1"),
     "Minha nota secreta 7823",
   );
+  await reloaded.MLGCloud.mfaSetup();
+  const mfa = reloaded.document.querySelector('dialog'), form = mfa.querySelector('form');
+  assert.equal(mfa.querySelector('[data-current-mfa]').hidden, true);
+  form.elements.password.value = 'V7!pR9#m';
+  await form.onsubmit({preventDefault(){}});
+  assert.match(mfa.textContent, /Leia dentro do Authenticator/);
+  assert.match(mfa.textContent, /Inserir chave de configuração/);
+  assert.match(mfa.textContent, /câmera ou o Lens/);
+  const secret = mfa.querySelector('.mlg-authenticator-manual code').textContent;
+  form.elements.code.value = require('../server/identity-crypto.cjs').totp(secret);
+  await form.onsubmit({preventDefault(){}});
+  assert.equal(reloaded.MLGCloud.user.mfa, true);
 });
 test("cloud access offers sign in and registration without an existing browser profile", async (t) => {
   const { boot } = await fixture(t),

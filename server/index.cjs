@@ -64,7 +64,7 @@ function createServer(env = process.env, upstreamFetch = fetch) {
     try {url = new URL(req.url,'http://local');} catch {return json(res,400,{error:'URL inválida.'});}
     if (url.pathname.startsWith('/api/')) {
       res.on('finish',()=>{if(res.statusCode>=400&&env.SECURITY_LOG_ENABLED!=='false'&&rateLimit('security-log:'+res.statusCode,10))console.warn(JSON.stringify({event:'api_rejected',status:res.statusCode,at:new Date().toISOString()}));});
-      if (req.method === 'GET' && url.pathname === '/api/config') return json(res,200,{apiVersion:'2.0.0',accountsEnabled:!!identity,aiConfigured:configured,publicAI,authenticated:identity?!!identity.session(req):authorized(req)});
+      if (req.method === 'GET' && url.pathname === '/api/config') return json(res,200,{apiVersion:require('../package.json').version,accountsEnabled:!!identity,aiConfigured:configured,publicAI,authenticated:identity?!!identity.session(req):authorized(req)});
       if(identity&&await identity.handle(req,res,url))return;
       if (req.method !== 'POST') return json(res,405,{error:'Método não permitido.'});
       if (req.headers.origin !== origin || req.headers['sec-fetch-site'] === 'cross-site') return json(res,403,{error:'Origem não permitida.'});
