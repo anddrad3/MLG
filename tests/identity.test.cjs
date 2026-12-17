@@ -931,3 +931,146 @@ test("expired reset and SMTP failures preserve login and do not reveal membershi
     429,
   );
 });
+
+test("OpenAI model lookup is authenticated, bounded, and independent of creation limits", async (t) => {
+  const calls = [];
+  const { call, register } = await fixture(t, {}, async (url, opts) => {
+    calls.push({ url, opts });
+    return Response.json(
+      opts.method === "GET"
+        ? { object: "model", id: "gpt-5-mini" }
+        : {
+            output: [
+              { content: [{ type: "output_text", text: "<h1>OK</h1>" }] },
+            ],
+          },
+    );
+  });
+  const { cookie } = await register();
+  const credentials = {
+    provider: "openai",
+    apiKey: "mock-credential-no-real-token",
+    consent: true,
+  };
+  assert.equal((await call("builder/check", credentials)).status, 401);
+  assert.equal(
+    (
+      await call(
+        "builder/check",
+        { ...credentials, model: "../unexpected" },
+        cookie,
+      )
+    ).status,
+    400,
+  );
+  assert.equal(
+    (await call("builder/check", { ...credentials, consent: false }, cookie))
+      .status,
+    400,
+  );
+  assert.equal(
+    (await call("builder/check", { ...credentials, provider: "grok" }, cookie))
+      .status,
+    400,
+  );
+  assert.equal(calls.length, 0);
+  for (let i = 0; i < 3; i++) {
+    const r = await call("builder/check", credentials, cookie);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.data, { available: true, model: "gpt-5-mini" });
+  }
+  assert.equal((await call("builder/check", credentials, cookie)).status, 429);
+  const first = calls[0];
+  assert.equal(first.url, "https://api.openai.com/v1/models/gpt-5-mini");
+  assert.equal(first.opts.method, "GET");
+  assert.equal(first.opts.body, undefined);
+  assert.equal(
+    first.opts.headers.Authorization,
+    "Bearer " + credentials.apiKey,
+  );
+  assert.equal(first.opts.redirect, "error");
+  for (let i = 0; i < 5; i++) {
+    assert.equal(
+      (await call("builder", { ...credentials, prompt: "Contador" }, cookie))
+        .data.code,
+      "<h1>OK</h1>",
+    );
+  }
+  assert.equal(
+    (await call("builder", { ...credentials, prompt: "Contador" }, cookie))
+      .status,
+    429,
+  );
+  assert.equal(calls.length, 8);
+  assert.equal(calls[3].url, "https://api.openai.com/v1/responses");
+  const request = JSON.parse(calls[3].opts.body);
+  assert.equal(request.store, false);
+  assert.equal(request.model, "gpt-5-mini");
+  assert.equal(request.input, "Contador");
+  assert.equal(request.max_output_tokens, 4000);
+});
+
+test("OpenAI rejection categories reach the UI without exposing upstream messages or secrets", async (t) => {
+  const payload = {
+    provider: "openai",
+    apiKey: "dummy-credential-private-test",
+    consent: true,
+    prompt: "private prompt",
+  };
+  const { call, register } = await fixture(t, {}, async () =>
+    Response.json(
+      {
+        error: {
+          code: "insufficient_quota",
+          message: payload.apiKey + " " + payload.prompt,
+        },
+      },
+      { status: 429 },
+    ),
+  );
+  const { cookie } = await register();
+  const result = await call("builder", payload, cookie);
+  assert.equal(result.status, 502);
+  assert.match(result.data.error, /OpenAI \(HTTP 429\).*Saldo/);
+  assert.doesNotMatch(result.data.error, /private|dummy/);
+  const B = require("../server/builder.cjs");
+  for (const [status, code, text] of [
+    [401, "invalid_api_key", /autenticação/],
+    [404, "model_not_found", /Modelo indisponível/],
+    [403, "insufficient_permissions", /permissões/],
+    [429, "rate_limit_exceeded", /requisições/],
+    [429, "credit_balance_exhausted", /Saldo/],
+    [429, "project_spend_limit_exceeded", /Limite de uso/],
+    [400, "unsupported_parameter", /incompatível/],
+    [503, "server_error", /temporariamente/],
+  ]) {
+    await assert.rejects(
+      B.build(payload, async () =>
+        Response.json(
+          { error: { code, message: payload.apiKey, param: payload.prompt } },
+          { status },
+        ),
+      ),
+      (e) =>
+        e.status === 502 &&
+        text.test(e.message) &&
+        !e.message.includes("private"),
+    );
+  }
+  await assert.rejects(
+    B.build(payload, async () => new Response("secret", { status: 502 })),
+    /temporariamente/,
+  );
+  await assert.rejects(
+    B.checkOpenAI(payload, async () =>
+      Response.json({ error: { message: "secret" } }, { status: 403 }),
+    ),
+    /consultar modelos/,
+  );
+  await assert.rejects(
+    B.build(payload, async () => {
+      throw new DOMException("secret", "TimeoutError");
+    }),
+    /demorou/,
+  );
+});

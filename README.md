@@ -2,7 +2,7 @@
 
 [Mapa técnico](docs/MAP.md) · [Alterações](docs/CHANGELOG.md)
 
-Versão **2.1.0**. Portal pessoal com Financeiro, contas no SQLite, dados privados
+Versão **2.1.1**. Portal pessoal com Financeiro, contas no SQLite, dados privados
 cifrados no navegador, recuperação assistida por e-mail e aplicativos pessoais isolados.
 
 A página inicial pode ser explorada sem conta. **Entrar** e **Criar conta**

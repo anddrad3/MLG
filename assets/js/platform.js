@@ -513,22 +513,70 @@
     select.value = saved.provider || "openai";
     const key = label("Chave de API", "password", saved.key || ""),
       model = label("Modelo (opcional)", "text", saved.model || "");
-    model.input.placeholder = "Padrão do provedor";
+    select.setAttribute("aria-label", "Provedor de IA");
+    const details = el("div", undefined, "mlg-provider-check");
+    const check = button("Testar acesso ao modelo", async () => {
+      if (!key.input.value.trim()) {
+        p.status.textContent = "Informe sua chave de API.";
+        key.input.focus();
+        return;
+      }
+      if (select.value !== "openai" || check.disabled) return;
+      const inputs = [check, select, key.input, model.input, save, remove];
+      inputs.forEach((control) => (control.disabled = true));
+      p.status.textContent = "Consultando o modelo na OpenAI…";
+      try {
+        const result = await MLGCloud.api("builder/check", {
+          provider: "openai",
+          apiKey: key.input.value.trim(),
+          model: model.input.value.trim(),
+          consent: true,
+        });
+        p.status.textContent =
+          "A OpenAI confirmou o acesso à consulta de " +
+          result.model +
+          ". O teste não verifica saldo nem permissão de geração.";
+      } catch (e) {
+        p.status.textContent = e.message;
+      } finally {
+        inputs.forEach((control) => (control.disabled = false));
+      }
+    });
+    const billing = el("a", "Conferir faturamento da API ↗");
+    billing.href =
+      "https://platform.openai.com/settings/organization/billing/overview";
+    billing.target = "_blank";
+    billing.rel = "noopener noreferrer";
+    details.append(
+      el(
+        "p",
+        "A API da OpenAI tem cobrança separada do ChatGPT. O teste envia a chave à OpenAI para consultar o modelo, sem gerar texto nem gastar uma tentativa de criação.",
+      ),
+      check,
+      billing,
+    );
+    function updateProvider() {
+      details.hidden = select.value !== "openai";
+      model.input.placeholder =
+        select.value === "openai"
+          ? "gpt-5-mini (padrão)"
+          : "Padrão do provedor";
+      p.status.textContent = "";
+    }
+    updateProvider();
+    key.input.oninput = model.input.oninput = () => {
+      p.status.textContent = "";
+    };
     select.onchange = () => {
       const same = select.value === saved.provider;
       key.input.value = same ? saved.key || "" : "";
       model.input.value = same ? saved.model || "" : "";
+      updateProvider();
     };
     key.input.autocomplete = "off";
-    p.body.append(
-      el(
-        "p",
-        "Use uma chave de API do provedor. Tokens de sessão do Codex ou Claude Code não são chaves de API. As chamadas usam sua conta e podem consumir créditos. A IA financeira do MLG continua com sua cota separada.",
-      ),
-      select,
-      key.l,
-      model.l,
-      button("Salvar conexão", () => {
+    const save = button(
+      "Salvar conexão",
+      () => {
         if (!key.input.value.trim()) {
           p.status.textContent = "Informe sua chave de API.";
           return;
@@ -544,14 +592,29 @@
         p.status.textContent = MLGCloud.user
           ? "Conexão guardada no espaço cifrado da conta."
           : "Chave disponível somente nesta sessão. Migre para uma conta para sincronizar com criptografia.";
-      }),
-      button("Remover chave", () => {
-        Object.assign(saved, { provider: "", key: "", model: "" });
-        model.input.value = "";
-        write("mlg.aiKeys", saved);
-        key.input.value = "";
-        p.status.textContent = "Chave removida.";
-      }),
+      },
+      "mlg-primary",
+    );
+    const remove = button("Remover chave", () => {
+      Object.assign(saved, { provider: "", key: "", model: "" });
+      model.input.value = "";
+      write("mlg.aiKeys", saved);
+      key.input.value = "";
+      p.status.textContent = "Chave removida.";
+    });
+    p.status.classList.add("mlg-provider-status");
+    p.body.append(
+      el(
+        "p",
+        "Use uma chave de API do provedor. Tokens de sessão do Codex ou Claude Code não são chaves de API. A geração e a busca podem consumir seus créditos.",
+      ),
+      select,
+      key.l,
+      model.l,
+      details,
+      p.status,
+      save,
+      remove,
     );
     MLGCloud.eyes(p.body);
   }
@@ -609,38 +672,51 @@
       pinned: pin.input.checked,
       data: existing?.data ?? null,
     });
-    actions.append(
-      button("Gerar com minha IA", async () => {
-        try {
-          const keys = read("mlg.aiKeys", {});
-          if (!keys.key) {
-            aiSettings();
-            return;
-          }
-          if (
-            !(await ask(
-              "Gerar app com IA",
-              "Provedor escolhido · " +
-                keys.provider +
-                ". Usarei sua chave de API para este pedido. O provedor pode consumir créditos. O app fica privado até você decidir publicá-lo.",
-            ))
-          )
-            return;
-          p.status.textContent = "Criando seu app…";
-          const result = await MLGCloud.api("builder", {
-            provider: keys.provider,
-            model: keys.model,
-            apiKey: keys.key,
-            prompt: description.value,
-            consent: true,
-          });
-          code.value = result.code;
-          p.status.textContent =
-            "App gerado. Confira a prévia antes de salvar.";
-        } catch (e) {
-          p.status.textContent = e.message;
+    const feedback = el("p", undefined, "mlg-provider-status");
+    feedback.setAttribute("role", "status");
+    const generate = button("Gerar com minha IA", async () => {
+      if (generate.disabled) return;
+      generate.disabled = true;
+      try {
+        const keys = read("mlg.aiKeys", {});
+        if (!keys.key) {
+          aiSettings();
+          return;
         }
-      }),
+        if (!description.value.trim()) {
+          feedback.textContent =
+            "Descreva o que o app deve fazer antes de gerar.";
+          description.focus();
+          return;
+        }
+        if (
+          !(await ask(
+            "Gerar app com IA",
+            "Provedor escolhido · " +
+              keys.provider +
+              ". Usarei sua chave de API para este pedido. O provedor pode consumir créditos. O app fica privado até você decidir publicá-lo.",
+          ))
+        )
+          return;
+        feedback.textContent = "Criando seu app…";
+        const result = await MLGCloud.api("builder", {
+          provider: keys.provider,
+          model: keys.model,
+          apiKey: keys.key,
+          prompt: description.value,
+          consent: true,
+        });
+        code.value = result.code;
+        feedback.textContent = "App gerado. Confira a prévia antes de salvar.";
+      } catch (e) {
+        feedback.textContent = e.message;
+      } finally {
+        generate.disabled = false;
+      }
+    });
+    actions.append(
+      generate,
+      button("Minha IA", aiSettings),
       button("Prévia", () => {
         try {
           const app = current();
@@ -695,7 +771,7 @@
         }
       }),
     );
-    p.body.append(name.l, description, pin.l, actions, grant, code);
+    p.body.append(name.l, description, pin.l, actions, feedback, grant, code);
   }
   async function appStore() {
     const p = panel("App Store", true);

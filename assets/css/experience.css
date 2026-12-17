@@ -740,3 +740,39 @@ body:has(.admin-header) button:not([aria-current="true"]) {
     padding-inline: 4px;
   }
 }
+
+.mlg-provider-check:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 14px;
+  border: 1px solid var(--mlg-border);
+  border-radius: 18px;
+  background: var(--mlg-control);
+}
+.mlg-provider-check p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.mlg-provider-check a {
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.mlg-platform-body .mlg-provider-status:not(:empty) {
+  margin: 0;
+  border-radius: 14px;
+  padding: 12px 15px;
+  background: color-mix(in srgb, #168aff 12%, transparent);
+  color: var(--mlg-text) !important;
+  opacity: 1;
+  overflow-wrap: anywhere;
+}
+.mlg-provider-status:empty {
+  display: none;
+}
+.mlg-platform-body button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}

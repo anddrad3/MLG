@@ -707,6 +707,20 @@ function createIdentity(env, helpers) {
         }
         return true;
       }
+      if (route === "/api/builder/check" && post) {
+        const user = requireUser(req);
+        if (!store.rate("builder-check:" + user.id, 6, 600000))
+          fail(
+            429,
+            "Aguarde alguns minutos antes de consultar o modelo novamente.",
+          );
+        const result = await require("./builder.cjs").checkOpenAI(
+          await input(2048),
+          helpers.upstreamFetch,
+        );
+        json(res, 200, result);
+        return true;
+      }
       if (route === "/api/builder" && post) {
         const user = requireUser(req),
           p = await input(10000);

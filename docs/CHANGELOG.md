@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 2.1.1 · 16/12/2026
+
+- [Criador de apps](APPS.md) identifica recusas de autenticação, modelo, permissão, cota e frequência sem exibir conteúdo bruto do provedor.
+- A consulta de acesso ao modelo OpenAI tem limite próprio. O usuário pode abrir Minha IA a partir do editor e corrigir a configuração sem perder o rascunho.
+
 ## 2.1.0 · 16/12/2026
 
 - [Contas](AUTH.md) passam a aceitar recuperação assistida por e-mail, com confirmação de endereço, senha média, traçado por cliques ou arraste e controles de visibilidade. O kit é opcional.
