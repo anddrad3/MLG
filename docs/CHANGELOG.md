@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 2.1.2 · 16/12/2026
+
+- [Minha IA](APPS.md) identifica formatos comuns de chaves mascaradas, credenciais de sessão e chaves de outro provedor antes de salvar ou enviar. O painel inclui acesso direto às chaves da OpenAI Platform.
+- Quando o provedor identifica a causa, o diagnóstico HTTP 401 distingue chave recusada, IP sem autorização e ausência de vínculo com a organização.
+
 ## 2.1.1 · 16/12/2026
 
 - [Criador de apps](APPS.md) identifica recusas de autenticação, modelo, permissão, cota e frequência sem exibir conteúdo bruto do provedor.

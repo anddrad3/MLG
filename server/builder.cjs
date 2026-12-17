@@ -1,4 +1,5 @@
 "use strict";
+const keyIssue = require("../assets/js/provider-key.js");
 const providers = {
   gemini: {
     url: "https://generativelanguage.googleapis.com/v1beta/models/",
@@ -19,20 +20,15 @@ function connection(payload) {
     typeof payload.provider === "string" &&
     Object.hasOwn(providers, payload.provider) &&
     providers[payload.provider];
-  if (
-    !provider ||
-    typeof payload.apiKey !== "string" ||
-    payload.apiKey.length < 20 ||
-    payload.apiKey.length > 300 ||
-    !/^[!-~]+$/.test(payload.apiKey) ||
-    payload.consent !== true
-  )
+  if (!provider || payload.consent !== true)
     throw Object.assign(
       Error(
         "Escolha o provedor, informe uma chave de API e confirme o uso da sua cota.",
       ),
       { status: 400 },
     );
+  const issue = keyIssue(payload.provider, payload.apiKey);
+  if (issue) throw problem(issue);
   const model = payload.model || provider.model;
   if (
     typeof model !== "string" ||
@@ -86,6 +82,30 @@ function providerFailure(id, status, body, checking = false) {
     return message(
       "O provedor não permite o acesso a partir da região do servidor.",
     );
+  if (id === "openai" && status === 401) {
+    // Only classify known phrases. Never interpolate provider text in the response.
+    const detail =
+      typeof body?.error?.message === "string" ? body.error.message : "";
+    if (
+      /IP (?:address )?(?:is )?not (?:authorized|allowed)|IP allowlist/i.test(
+        detail,
+      )
+    )
+      return message(
+        "O projeto não autoriza o IP de saída do servidor MLG. Confira a lista de IPs permitidos na OpenAI.",
+      );
+    if (/must be a member of an organization/i.test(detail))
+      return message(
+        "A conta precisa fazer parte de uma organização da API OpenAI. Confira o acesso ao projeto.",
+      );
+    if (
+      matches("invalid_api_key") ||
+      /incorrect api key provided/i.test(detail)
+    )
+      return message(
+        "Falha de autenticação. A OpenAI rejeitou a chave. Use uma chave completa e ativa da OpenAI Platform em Minha IA.",
+      );
+  }
   if (
     matches(
       "invalid_api_key",

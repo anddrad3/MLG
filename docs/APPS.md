@@ -19,3 +19,9 @@ Em **Criar → Minha IA**, selecione OpenAI e use **Testar acesso ao modelo**. O
 - O POST /api/builder mantém os limites por conta de cinco tentativas ao dia e vinte ao mês. A busca e a geração compartilham esses limites. Uma nova tentativa de geração exige confirmação explícita e pode consumir créditos.
 - Em [builder.cjs](../server/builder.cjs), providerFailure traduz apenas códigos conhecidos e o status HTTP recebido. Nunca encaminhe aos usuários ou logs a mensagem original do provedor, que pode incluir segredos. O status HTTP exibido se refere ao provedor. A resposta do MLG a uma recusa externa usa HTTP 502.
 - Use [identity.test.cjs](../tests/identity.test.cjs) com respostas simuladas para testar falhas, autenticação, limites e sigilo.
+
+### Chave recusada pela OpenAI
+
+O [validador compartilhado](../assets/js/provider-key.js) verifica padrões conhecidos antes de salvar, testar, buscar ou gerar, com nova validação no backend antes da chamada externa. Uma chave sem alerta ainda pode ser inválida. Não selecione outro provedor automaticamente, não faça tentativas com terceiros e não registre o texto de erros externos.
+
+Em caso de HTTP 401, confirme a origem em [Chaves da OpenAI Platform](https://platform.openai.com/api-keys). O campo espera apenas a chave completa. Se o provedor informar restrição de rede ou organização, confira as permissões do projeto. O resultado da consulta usa os campos atuais. Escolha Salvar conexão para que a busca e o criador passem a usar os novos dados. Um erro de autenticação não comprova falta de crédito.

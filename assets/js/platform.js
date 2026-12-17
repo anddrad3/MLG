@@ -463,7 +463,11 @@
       try {
         if (!requireAccount()) return;
         const keys = read("mlg.aiKeys", {});
-        if (!keys.provider || !keys.key) {
+        if (
+          !keys.provider ||
+          !keys.key ||
+          MLGProviderKeyIssue(keys.provider, keys.key)
+        ) {
           aiSettings();
           throw Error("Conecte sua chave para usar a busca com IA.");
         }
@@ -514,10 +518,16 @@
     const key = label("Chave de API", "password", saved.key || ""),
       model = label("Modelo (opcional)", "text", saved.model || "");
     select.setAttribute("aria-label", "Provedor de IA");
+    const validateKey = () => {
+      const problem = MLGProviderKeyIssue(select.value, key.input.value.trim());
+      key.input.setAttribute("aria-invalid", String(Boolean(problem)));
+      return problem;
+    };
     const details = el("div", undefined, "mlg-provider-check");
     const check = button("Testar acesso ao modelo", async () => {
-      if (!key.input.value.trim()) {
-        p.status.textContent = "Informe sua chave de API.";
+      const problem = validateKey();
+      if (problem) {
+        p.status.textContent = problem;
         key.input.focus();
         return;
       }
@@ -547,12 +557,17 @@
       "https://platform.openai.com/settings/organization/billing/overview";
     billing.target = "_blank";
     billing.rel = "noopener noreferrer";
+    const manage = el("a", "Chaves da OpenAI ↗");
+    manage.href = "https://platform.openai.com/api-keys";
+    manage.target = "_blank";
+    manage.rel = "noopener noreferrer";
     details.append(
       el(
         "p",
-        "A API da OpenAI tem cobrança separada do ChatGPT. O teste envia a chave à OpenAI para consultar o modelo, sem gerar texto nem gastar uma tentativa de criação.",
+        "Use uma chave da OpenAI Platform. A API tem cobrança separada do ChatGPT. O teste consulta o modelo sem gerar texto nem gastar uma tentativa de criação.",
       ),
       check,
+      manage,
       billing,
     );
     function updateProvider() {
@@ -561,11 +576,11 @@
         select.value === "openai"
           ? "gpt-5-mini (padrão)"
           : "Padrão do provedor";
-      p.status.textContent = "";
+      p.status.textContent = key.input.value ? validateKey() : "";
     }
     updateProvider();
     key.input.oninput = model.input.oninput = () => {
-      p.status.textContent = "";
+      p.status.textContent = key.input.value ? validateKey() : "";
     };
     select.onchange = () => {
       const same = select.value === saved.provider;
@@ -577,8 +592,10 @@
     const save = button(
       "Salvar conexão",
       () => {
-        if (!key.input.value.trim()) {
-          p.status.textContent = "Informe sua chave de API.";
+        const problem = validateKey();
+        if (problem) {
+          p.status.textContent = problem;
+          key.input.focus();
           return;
         }
         write(
@@ -679,7 +696,11 @@
       generate.disabled = true;
       try {
         const keys = read("mlg.aiKeys", {});
-        if (!keys.key) {
+        if (
+          !keys.provider ||
+          !keys.key ||
+          MLGProviderKeyIssue(keys.provider, keys.key)
+        ) {
           aiSettings();
           return;
         }

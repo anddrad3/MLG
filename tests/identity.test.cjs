@@ -1074,3 +1074,66 @@ test("OpenAI rejection categories reach the UI without exposing upstream message
     /demorou/,
   );
 });
+
+test("builder blocks recognizable provider mix-ups, masked secrets and session tokens before any outbound request", async () => {
+  const B = require("../server/builder.cjs");
+  const issue = require("../assets/js/provider-key.js");
+  const common = { provider: "openai", prompt: "Teste", consent: true };
+  let sent = 0;
+  const upstream = async () => {
+    sent++;
+    throw Error("unexpected request");
+  };
+  for (const [prefix, hint] of [
+    ["AIza", /Google/],
+    ["sk-ant-", /Anthropic/],
+    ["xai-", /Grok/],
+    ["sk-or-", /outro serviço/],
+    ["sk-admin-", /administração/],
+    ["Bearer ", /somente/],
+    ["sk-...a", /mascarada/],
+    ["sk-****", /mascarada/],
+    ["OPENAI_API_KEY=", /somente/],
+  ]) {
+    const apiKey = prefix + "example-credential-for-test";
+    assert.match(issue("openai", apiKey), hint);
+    await assert.rejects(B.checkOpenAI({ ...common, apiKey }, upstream), hint);
+    await assert.rejects(B.build({ ...common, apiKey }, upstream), hint);
+  }
+  assert.equal(sent, 0);
+  assert.equal(issue("openai", "sk-proj-" + "example-credential-for-test"), "");
+  assert.match(
+    issue("gemini", "sk-proj-" + "example-credential-for-test"),
+    /OpenAI/,
+  );
+  assert.equal(issue("gemini", "AIza" + "example-credential-for-test"), "");
+});
+
+test("OpenAI 401 diagnostics distinguish credentials, network restrictions and membership without echoing secrets", async () => {
+  const B = require("../server/builder.cjs");
+  const payload = {
+    provider: "openai",
+    consent: true,
+    apiKey: "temporary-example-for-testing",
+  };
+  for (const [code, message, pattern] of [
+    ["invalid_api_key", "Rejected", /rejeitou a chave/],
+    [null, "Incorrect API key provided", /rejeitou a chave/],
+    [null, "IP not authorized", /IP de saída/],
+    [null, "You must be a member of an organization", /organização/],
+    [null, "Other error", /Falha de autenticação/],
+  ]) {
+    const upstream = async () =>
+      Response.json(
+        { error: { code, message: message + " " + payload.apiKey } },
+        { status: 401 },
+      );
+    await assert.rejects(
+      B.checkOpenAI(payload, upstream),
+      (err) =>
+        err.status === 502 &&
+        pattern.test(err.message) &&
+        !err.message.includes(payload.apiKey),
+    );
+  }
+});
