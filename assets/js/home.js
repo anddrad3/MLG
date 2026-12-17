@@ -13,7 +13,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         appContentArea: document.getElementById('app-content-area'),
         settingsModal: document.getElementById('settings-modal'),
         closeSettingsBtn: document.getElementById('close-settings-btn'),
-        themeSwitch: document.getElementById('theme-switch'),
         settingsModalBackdrop: document.getElementById('settings-modal-backdrop'),
         profilePicModal: document.getElementById('profile-pic-modal'),
         closeProfilePicBtn: document.getElementById('close-profile-pic-btn'),
@@ -197,7 +196,8 @@ document.addEventListener('DOMContentLoaded', async () => {
           const cancelPress = () => clearTimeout(pressTimer);
           ['mousedown','touchstart'].forEach(evt => iconEl.addEventListener(evt, startPress, {passive:true}));
           ['mouseup','mouseleave','touchend','touchcancel'].forEach(evt => iconEl.addEventListener(evt, cancelPress));
-          container.appendChild(delBtn); container.appendChild(iconEl);
+          const edit=document.createElement('button'); edit.type='button';edit.className='edit-app-btn';edit.setAttribute('aria-label','Editar '+app.name);edit.innerHTML='<i class="fa-solid fa-pen" aria-hidden="true"></i>';edit.onclick=e=>{e.stopPropagation();window.MLGPlatform?.editAppearance(app);};
+          container.append(delBtn,edit,iconEl);
           return container;
         },
         trashContent(){
@@ -475,16 +475,16 @@ document.addEventListener('DOMContentLoaded', async () => {
         enterEditMode(){ if (state.isAppDragging) return; state.isEditMode = true; document.querySelectorAll('.app-grid').forEach(grid => grid.classList.add('edit-mode')); actions.showToast('Modo de edição ativo', 'info'); },
         exitEditMode(){ if (!state.isEditMode) return; state.isEditMode = false; document.querySelectorAll('.app-grid').forEach(grid => grid.classList.remove('edit-mode')); },
         async openApp(appId){
-          if (appId === 'financeiro') { location.href='/financeiro/index.html'; return; }
+          if (appId === 'financeiro') { try{await window.MLGCloud?.flush();}catch(e){actions.showToast(e.message,'error');return;}location.href='/financeiro/index.html'; return; }
           const app = homeApps.find(a => a.id === appId) || trashApps.find(a => a.id === appId); if (!app) return;
           if (app.id === 'settings') { actions.openSettingsModal(); return; }
           elements.appTitle.textContent = app.name;
           if(app.id==='notas'){elements.appContentArea.innerHTML='<section class="mlg-notes"><h2>Suas notas</h2><p>Sincronizadas com sua conta quando você está conectado.</p><textarea aria-label="Minhas notas" placeholder="Escreva aqui…"></textarea><small role="status"></small></section>';const note=elements.appContentArea.querySelector('textarea');note.value=appStorage.getItem('mlg.notes.v1')||'';note.oninput=()=>{try{appStorage.setItem('mlg.notes.v1',note.value);elements.appContentArea.querySelector('[role=status]').textContent='Salvo';}catch{elements.appContentArea.querySelector('[role=status]').textContent='Armazenamento cheio. Baixe um backup.';}};}else if (app.id === 'trash') render.trashContent(); else elements.appContentArea.innerHTML = app.content;
-          elements.appView.classList.add('visible'); elements.appView.setAttribute('aria-hidden','false'); elements.closeAppBtn.focus();
+          elements.appView.classList.add('visible'); window.MLGMotion?.enter(elements.appView); elements.appView.setAttribute('aria-hidden','false'); elements.closeAppBtn.focus();
           lucide.createIcons();
         },
-        closeApp(){ elements.appView.classList.remove('visible'); elements.appView.setAttribute('aria-hidden','true'); },
-        toggleTheme(){ const isNowLight = !document.documentElement.classList.contains('light'); document.documentElement.classList.toggle('light', isNowLight); state.theme = isNowLight ? 'light' : 'dark'; elements.themeSwitch.checked = isNowLight; appStorage.setItem('theme', state.theme); },
+        async closeApp(){ await window.MLGMotion?.leave(elements.appView); elements.appView.classList.remove('visible'); elements.appView.setAttribute('aria-hidden','true'); },
+        toggleTheme(){ window.MLGTheme?.set(MLGTheme.value==='dark'?'light':'dark'); },
         showToast(message, type = 'info'){
           const existing = document.querySelector('.toast'); if (existing) existing.remove();
           const toast = document.createElement('div'); toast.className = `toast fixed top-5 left-1/2 -translate-x-1/2 z-[1001] px-4 py-2 rounded-lg text-base font-medium shadow-lg transition-all duration-300 transform -translate-y-20 opacity-0`;
@@ -514,11 +514,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         handle(e){ if (e.key === 'Escape'){ if (elements.deleteAccountModal.classList.contains('visible')) actions.closeDeleteAccountModal(); else if (elements.confirmModal.classList.contains('visible')) actions.closeConfirmModal(); else if (elements.bioEditModal.classList.contains('visible')) actions.closeBioEditModal(); else if (elements.cropperModal.classList.contains('visible')) actions.closeCropperModal(); else if (elements.searchModal.classList.contains('visible')) actions.closeSearchModal(); else if (elements.friendsModal.classList.contains('visible')) actions.closeFriendsModal(); else if (elements.profilePicModal.classList.contains('visible')) actions.closeProfilePicModal(); else if (elements.settingsModal.classList.contains('visible')) actions.closeSettingsModal(); else if (elements.appView.classList.contains('visible')) actions.closeApp(); else if (state.isEditMode) actions.exitEditMode(); } }
       };
 
-      const initTheme = () => { const isLight = state.theme === 'light'; document.documentElement.classList.toggle('light', isLight); elements.themeSwitch.checked = isLight; };
+      const initTheme = () => { window.MLGTheme?.refresh(); };
 
       const setupEventListeners = () => {
         elements.closeAppBtn.addEventListener('click', actions.closeApp);
-        const handleDragStart = (e) => { if (!state.isEditMode||e.target.closest('.delete-btn')) return; if (e.type === 'mousedown' && e.button !== 0) return; const el = e.target.closest('.app-icon-container'); if (el) { dragHandlers.start(e, el); } };
+        const handleDragStart = (e) => { if (!state.isEditMode||e.target.closest('.delete-btn,.edit-app-btn,.mlg-private-tile')) return; if (e.type === 'mousedown' && e.button !== 0) return; const el = e.target.closest('.app-icon-container'); if (el) { dragHandlers.start(e, el); } };
         elements.homeScreen.addEventListener('mousedown', handleDragStart);
         elements.homeScreen.addEventListener('touchstart', handleDragStart, { passive: false });
         document.addEventListener('mousemove', dragHandlers.move, { passive: false }); document.addEventListener('touchmove', dragHandlers.move, { passive: false });
@@ -527,7 +527,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         elements.pageContentWrapper.addEventListener('click', (e) => { if (e.target.closest('#profile-pic-container')) MLGAccount.openSettings(); });
         elements.closeSettingsBtn.addEventListener('click', actions.closeSettingsModal);
         elements.settingsModalBackdrop.addEventListener('click', actions.closeSettingsModal);
-        elements.themeSwitch.addEventListener('change', actions.toggleTheme);
         elements.closeProfilePicBtn.addEventListener('click', actions.closeProfilePicModal);
         elements.profilePicModalBackdrop.addEventListener('click', actions.closeProfilePicModal);
         elements.editProfileBtn = document.querySelector('#profile-pic-modal .edit-btn');

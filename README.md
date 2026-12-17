@@ -1,7 +1,9 @@
 # MLG · my life graphs
 
-Versão **2.0.1**. Portal pessoal com Financeiro, contas no SQLite, dados privados
-cifrados no navegador, recuperação por kit e aplicativos pessoais isolados.
+[Mapa técnico](docs/MAP.md) · [Alterações](docs/CHANGELOG.md)
+
+Versão **2.1.0**. Portal pessoal com Financeiro, contas no SQLite, dados privados
+cifrados no navegador, recuperação assistida por e-mail e aplicativos pessoais isolados.
 
 A página inicial pode ser explorada sem conta. **Entrar** e **Criar conta**
 ficam no mesmo modal. O registro aceita senha média ou forte, PIN e desenho; ao abrir
@@ -35,17 +37,19 @@ Veja [publicação e backup](docs/alwaysdata.md) e a
 
 Finanças, notas, preferências, aplicativos privados e conexões ficam em um
 espaço cifrado por conta no SQLite. ECDH P-256, HKDF-SHA256 e AES-256-GCM
-protegem esse conteúdo antes do envio. A chave privada permanece nos aparelhos
-autorizados; o servidor guarda apenas sua versão cifrada pelo segredo do kit.
-E-mail, nome inicial, permissões, sessões e catálogo público são metadados do
-servidor e não têm criptografia de ponta a ponta.
+protegem esse conteúdo antes do envio. A recuperação assistida guarda no servidor uma cópia
+protegida da chave da conta. Isso permite recuperar o conteúdo após autenticação.
+O servidor pode decifrar os dados com a chave de proteção. E-mail, nome inicial,
+permissões, sessões e catálogo público são metadados do servidor.
 
-No cadastro, baixe o **kit de recuperação** e guarde-o fora do aparelho.
-Ele abre os dados em um novo dispositivo e permite redefinir a senha. Também
-é possível autorizar outro aparelho por QR usando um dispositivo conectado.
-Não há envio de recuperação por e-mail nem verificação de titularidade do e-mail.
-Quem possui o kit pode recuperar a conta, inclusive redefinir o Authenticator.
-Sem kit e sem dispositivo autorizado, os dados não podem ser recuperados.
+Em **Meu perfil → Recuperação por e-mail**, confirme seu endereço assim que o
+administrador habilitar o [Gmail](docs/AUTH.md). Quem já tinha conta precisa
+ativar a recuperação em um aparelho autorizado. **Esqueci minha senha** usa
+um link de uso único de 15 minutos e mantém o Authenticator. O kit é opcional
+e continua sendo uma credencial poderosa, capaz de redefinir o Authenticator.
+Guarde-o em segurança se decidir baixá-lo. Sem e-mail confirmado, guarde um
+meio alternativo de acesso. Contas antigas sem recuperação assistida precisam
+do kit ou de um aparelho autorizado para abrir os dados em outro dispositivo.
 
 A sincronização é automática. Falhas preservam um rascunho cifrado no IndexedDB;
 conflitos entre aparelhos exigem escolha explícita em **Meu perfil →
@@ -58,7 +62,7 @@ O conteúdo é copiado para a conta cifrada e o original permanece no navegador.
 Limpar o navegador remove as chaves daquele aparelho, não a conta remota.
 
 Senhas novas exigem 8 a 128 caracteres, maiúsculas, minúsculas, números e
-símbolos, sem sequências, repetições ou cadeias numéricas de telefone. O admin
+símbolos. O sistema recusa sequências numéricas de três dígitos em ordem crescente ou decrescente. A barra amarela já permite continuar. O admin
 aceita a mesma política e exige Authenticator. O PIN/desenho é uma trava de interface,
 não um segundo fator nem proteção contra quem controla o aparelho desbloqueado.
 A inatividade bloqueia o app; voltar ao MLG não exige PIN.
@@ -70,11 +74,10 @@ emojis com busca/categorias, mensagem de status, nome e troca de senha.
 
 A gaveta reúne aplicativos, busca por nome/intenção, App Store e integrações.
 Planos de fundo de computador/celular e cores dos apps são salvos por conta.
-É possível criar HTML próprio ou gerar um app com uma **chave de API OpenAI ou
-Anthropic**. Tokens de sessão do Codex/Claude Code não são chaves de API.
+É possível criar HTML próprio ou gerar um app com uma **chave de API OpenAI, Anthropic, Gemini ou Grok**. Tokens de sessão do Codex/Claude Code não são chaves de API.
 Cada geração/busca por IA pede confirmação e usa os créditos do próprio usuário.
 
-Apps privados executam em iframe sem acesso ao DOM, cookies, rede ou dados de
+Apps privados abrem na página dedicada /apps/ e podem ser fixados no início com ícone e cor próprios. Executam em iframe sem acesso ao DOM, cookies, rede ou dados de
 outros apps. A ponte `MLGApp.load/save/request` só libera dados do app aberto.
 Integrações aceitam APIs HTTPS públicas que retornem JSON; cada solicitação
 precisa de autorização. Serviços sem API não podem ser integrados automaticamente.

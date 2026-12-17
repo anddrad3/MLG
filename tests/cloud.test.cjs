@@ -81,7 +81,7 @@ async function fixture(t) {
   }
   return { server, boot };
 }
-test("cloud registration enrolls both methods, downloads recovery kit, persists ciphertext and restores across reload", async (t) => {
+test("cloud registration enrolls both methods, offers optional recovery kit, persists ciphertext and restores across reload", async (t) => {
   const { server, boot } = await fixture(t),
     w = await boot();
   const d = w.MLGCloud.login("register"),

@@ -132,6 +132,7 @@ function createIdentity(env, helpers) {
     name: user.name,
     role: user.role,
     mfa: !!user.totp_secret,
+    recovery: recoveryService.status(user),
     publicKey: JSON.parse(user.public_key),
     wrappedKey: JSON.parse(user.wrapped_key),
   });
@@ -196,6 +197,18 @@ function createIdentity(env, helpers) {
   }
   const consume = (row) =>
     db.prepare("DELETE FROM challenges WHERE token_hash=?").run(row.token_hash);
+  const recoveryService = require("./recovery.cjs").createRecovery(env, store, {
+    body,
+    json,
+    requireUser,
+    admin,
+    hashing,
+    verifyTotp,
+    challenge,
+    getChallenge,
+    consume,
+    mailSend: helpers.mailSend,
+  });
   async function handle(req, res, url) {
     if (
       !/^\/api\/(auth|vault|admin|store|qr|builder|integrations)(?:\/|$)/.test(
@@ -226,6 +239,7 @@ function createIdentity(env, helpers) {
         post = req.method === "POST";
       let payload;
       const input = async (max = 20000) => (payload ||= await body(req, max));
+      if (await recoveryService.handle(req, res, url, ip)) return true;
       if (route === "/api/auth/session" && !post) {
         const user = session(req);
         json(res, 200, { user: user ? view(user) : null });
@@ -280,6 +294,12 @@ function createIdentity(env, helpers) {
           recovery = asText(p.recoveryProof, 100);
         if (!/^[A-Za-z0-9+/]{43}=$/.test(recovery))
           fail(400, "Gere seu kit de recuperação.");
+        let assistedKey = null;
+        if (p.assistedKey) {
+          if (p.assistedConsent !== true)
+            fail(400, "Confirme a recuperação assistida.");
+          assistedKey = p.assistedKey;
+        }
         const hash = await hashing(() => C.passwordHash(p.password));
         store.transaction(() => {
           if (
@@ -305,6 +325,11 @@ function createIdentity(env, helpers) {
             C.digest(recovery),
             Date.now(),
           );
+          if (assistedKey)
+            recoveryService.enroll(
+              db.prepare("SELECT * FROM users WHERE id=?").get(id),
+              assistedKey,
+            );
         });
         if (ownerClaim) {
           db.prepare("UPDATE users SET role='admin' WHERE id=?").run(id);
@@ -411,9 +436,7 @@ function createIdentity(env, helpers) {
         )
           fail(401, "Kit de recuperação inválido.");
         const password = asText(p.password, 128);
-        if (
-          !Policy.inspect(password).valid
-        )
+        if (!Policy.inspect(password).valid)
           fail(
             400,
             "Use uma senha média ou forte, com pelo menos 8 caracteres.",
@@ -455,7 +478,11 @@ function createIdentity(env, helpers) {
         const uri = `otpauth://totp/MLG:${encodeURIComponent(user.email)}?secret=${secret}&issuer=MLG&algorithm=SHA1&digits=6&period=30`;
         json(res, 200, {
           secret,
-          qr: await QR.toDataURL(uri, { width: 256, margin: 4, errorCorrectionLevel: "M" }),
+          qr: await QR.toDataURL(uri, {
+            width: 256,
+            margin: 4,
+            errorCorrectionLevel: "M",
+          }),
         });
         return true;
       }
@@ -493,9 +520,7 @@ function createIdentity(env, helpers) {
           fail(401, "Senha incorreta.");
         if (user.totp_secret) verifyTotp(user, p.code);
         const password = asText(p.password, 128);
-        if (
-          !Policy.inspect(password).valid
-        )
+        if (!Policy.inspect(password).valid)
           fail(
             400,
             "Use uma senha média ou forte, com pelo menos 8 caracteres.",

@@ -1,5 +1,7 @@
 # Auditoria de segurança · MLG 2.0.1
 
+> Registro histórico. A [versão 2.1](AUTH.md) alterou a política de senha e permite ao servidor recuperar chaves das contas com recuperação assistida. As conclusões de 2.0.1 sobre custódia de chaves não se aplicam a essas contas.
+
 Data: 30/11/2026. Revisão de código, testes automatizados locais e testes de
 interface com dados fictícios. Não é uma auditoria independente nem certificação.
 O relatório anterior descreve a arquitetura local da versão 1 e é histórico.

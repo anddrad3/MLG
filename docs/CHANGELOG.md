@@ -1,0 +1,16 @@
+# Histórico de versões
+
+## 2.1.0 · 16/12/2026
+
+- [Contas](AUTH.md) passam a aceitar recuperação assistida por e-mail, com confirmação de endereço, senha média, traçado por cliques ou arraste e controles de visibilidade. O kit é opcional.
+- [Apps](APPS.md) ganham gaveta ascendente, páginas individuais, ícones e atalhos privados. Gemini e Grok entram no criador e na pesquisa.
+- [Interface](UI.md) integra tema da conta, transições, edição por toque longo e cartões legíveis no Admin.
+- [Mapa técnico](MAP.md) centraliza contratos, fontes de verdade e testes. Consulte a [publicação](alwaysdata.md) para configuração do Gmail.
+
+## 2.0.1 · ae98cdf
+
+Ajustes da senha média, migração de dados locais e orientação do Authenticator.
+
+## 2.0.0 · 759efad
+
+Contas em SQLite, espaço cifrado por usuário, criador de apps, integrações, catálogo e administração. O histórico completo está na área **Versões** do Admin.

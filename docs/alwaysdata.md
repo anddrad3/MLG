@@ -11,11 +11,11 @@ Nunca usar outro GitHub ou modificar outros sites da conta.
 4. Antes de liberar novos cadastros, reserve o administrador via SSH:
 
 ```sh
-PUBLIC_ORIGIN=https://matityahu.alwaysdata.net node scripts/owner-setup.cjs mylifegraphs@gmail.com /home/matityahu/mlg/data/owner-setup-link.txt
+PUBLIC_ORIGIN=https://matityahu.alwaysdata.net node scripts/owner-setup.cjs "$EMAIL_DO_TITULAR" /home/matityahu/mlg/data/owner-setup-link.txt
 ```
 
 O arquivo contém uma credencial privada de uso único, válida por 24 horas.
-Não publique o link. O titular deve abrir a tela, definir senha média ou forte (mínimo 8 caracteres), PIN e desenho, guardar o kit e ativar Authenticator. O script recusa
+Não publique o link. O titular deve abrir a tela, definir senha média ou forte (mínimo 8 caracteres), PIN e desenho, confirmar o e-mail quando disponível e ativar Authenticator. O script recusa
 promover automaticamente uma conta existente.
 
 ## Configuração do site
@@ -36,7 +36,7 @@ Com contas habilitadas, `AI_PUBLIC_ENABLED` não autoriza visitantes anônimos:
 `/api/command` e `/api/session` exigem sessão autenticada no SQLite. A chave
 extra `AI_ACCESS_TOKEN` não é pedida na interface.
 
-Reinicie somente o site MLG. Verifique `/api/config` (versão 2.0.1 e
+Reinicie somente o site MLG. Verifique `/api/config` (versão 2.1.0 e
 accountsEnabled=true), home/financeiro/admin e negativa de acesso anônimo ao
 vault/admin. `.env`, `.git`, `data/identity.sqlite` e backend devem retornar 404.
 
@@ -45,9 +45,8 @@ vault/admin. `.env`, `.git`, `data/identity.sqlite` e backend devem retornar 404
 O banco é `data/identity.sqlite`, com WAL. Use a API `backup` de `node:sqlite`
 ou `VACUUM INTO` para obter um snapshot consistente; não copie apenas o `.sqlite`
 enquanto o processo escreve. Guarde o snapshot junto de `data/identity.key`
-(chave de proteção dos segredos TOTP) e `data/ai-usage.json` (cotas persistentes).
-Arquivos privados devem ter permissão 600; diretório 700. Backup de hospedagem
-não substitui o kit pessoal necessário para decifrar os dados do usuário.
+(protege TOTP, recuperação assistida e credencial SMTP) e `data/ai-usage.json` (cotas persistentes).
+Arquivos privados devem ter permissão 600; diretório 700. Restrinja o acesso ao backup. A posse do banco e da chave permite abrir os dados das contas que optaram pela recuperação assistida. Contas antigas sem essa opção continuam dependendo da chave do usuário.
 
 Não apague contadores de IA ao atualizar. Não restaure uma cópia antiga deles
 para contornar limites. Em rollback, preserve banco/chave/cotas e não publique
@@ -72,3 +71,7 @@ configuração efetiva. Apps BYOK usam a conta e créditos do próprio usuário.
 
 Referências: [Node.js no alwaysdata](https://help.alwaysdata.com/en/docs/web-hosting/languages/nodejs/configuration/),
 [servidores HTTP](https://help.alwaysdata.com/en/docs/web-hosting/sites/http-servers/user-program/).
+
+## Recuperação assistida no 2.1
+
+A inicialização cria a tabela recovery_keys se necessário. Não há conversão automática das contas antigas. Siga [Contas e recuperação](AUTH.md) para configurar o remetente e verificar a entrega. Uma atualização do código preserva a configuração no SQLite. Sem a credencial, a aplicação mantém login, MFA e o kit opcional disponíveis.

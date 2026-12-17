@@ -2487,8 +2487,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             const themeToggleButton = document.getElementById('theme-toggle-button'); const themeIconSun = document.getElementById('theme-icon-sun'); const themeIconMoon = document.getElementById('theme-icon-moon');
             function updateThemeIcons(isDark) { if(isDark) { themeIconSun.classList.add('hidden'); themeIconMoon.classList.remove('hidden'); } else { themeIconSun.classList.remove('hidden'); themeIconMoon.classList.add('hidden'); } }
+            window.addEventListener('mlg-theme-change',()=>updateThemeIcons(document.documentElement.classList.contains('dark')));
             themeToggleButton.addEventListener('click', () => {
-                document.documentElement.classList.toggle('dark');
+                if(window.MLGTheme)MLGTheme.set(MLGTheme.value==='dark'?'light':'dark');else document.documentElement.classList.toggle('dark');
                 saveState();
                 const isDark = document.documentElement.classList.contains('dark');
                 updateThemeIcons(isDark);
@@ -7261,7 +7262,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         return;
                     }
 
-                    state.theme=appStorage.getItem('theme')||state.theme||'dark';
+                    state.theme=window.MLGTheme?.value||appStorage.getItem('theme')||state.theme||'dark';
                     if(state.theme === 'dark') document.documentElement.classList.add('dark');
                     else document.documentElement.classList.remove('dark');
                     updateThemeIcons(state.theme === 'dark');

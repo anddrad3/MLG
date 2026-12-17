@@ -47,6 +47,207 @@
     d.showModal();
     return { d, body, status };
   }
+  function sheet(title) {
+    document.querySelector(".mlg-app-drawer")?.close();
+    const previous = document.activeElement,
+      d = el("section", undefined, "mlg-app-drawer"),
+      head = el("header"),
+      body = el("section", undefined, "mlg-drawer-body"),
+      status = el("p", undefined, "mlg-platform-status");
+    d.setAttribute("aria-label", title);
+    status.setAttribute("role", "status");
+    const siblings = [...document.body.children]
+      .filter((x) => !["SCRIPT", "STYLE"].includes(x.tagName))
+      .map((x) => [x, x.inert]);
+    siblings.forEach(([x]) => (x.inert = true));
+    const key = (e) => {
+      if (document.querySelector("dialog[open]")) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        d.close();
+      }
+      if (e.key === "Tab") {
+        const focus = [...d.querySelectorAll("button,input,a[href]")].filter(
+          (x) => !x.disabled && x.getClientRects().length,
+        );
+        const first = focus[0],
+          last = focus.at(-1);
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last?.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first?.focus();
+        }
+      }
+    };
+    let closed = false;
+    d.close = () => {
+      if (closed) return;
+      closed = true;
+      document.removeEventListener("keydown", key, true);
+      siblings.forEach(([x, inert]) => (x.inert = inert));
+      d.remove();
+      previous?.focus();
+      d.dispatchEvent(new Event("close"));
+    };
+    head.append(
+      el("h2", title),
+      button("Fechar ×", () => d.close()),
+    );
+    d.append(head, body, status);
+    document.body.append(d);
+    document.addEventListener("keydown", key, true);
+    head.querySelector("button").focus();
+    return { d, body, status };
+  }
+  function appIcon(app) {
+    const span = el("span", undefined, "mlg-app-glyph"),
+      colors = read("mlg.appColors", {}),
+      color = colors[app.id] || app.color || "#168aff";
+    if (/^#[0-9a-f]{6}$/i.test(color))
+      span.style.setProperty("--app-color", color);
+    const i = el("i");
+    if (app.builtin) {
+      i.dataset.lucide = app.icon || "grid-2x2";
+    } else {
+      i.className =
+        "fa-solid fa-" +
+        ((window.MLGIcons || []).some((x) => x[0] === app.icon)
+          ? app.icon
+          : "shapes");
+    }
+    i.setAttribute("aria-hidden", "true");
+    span.append(i);
+    return span;
+  }
+  function editAppearance(app) {
+    if (!requireAccount()) return;
+    const p = panel("Aparência · " + app.name),
+      color = label(
+        "Cor do aplicativo",
+        "color",
+        read("mlg.appColors", {})[app.id] || app.color || "#168aff",
+      );
+    color.l.className = "mlg-color-choice";
+    color.input.oninput = () => {
+      write("mlg.appColors", {
+        ...read("mlg.appColors", {}),
+        [app.id]: color.input.value,
+      });
+      window.MLGHome?.repaint();
+      renderPinned();
+    };
+    p.body.append(color.l);
+    if (
+      !app.builtin &&
+      read("mlg.customApps", []).some((x) => x.id === app.id)
+    ) {
+      const search = el("input"),
+        grid = el("div", undefined, "mlg-icon-picker"),
+        more = button("Mostrar mais", () => {
+          limit += 120;
+          render();
+        });
+      search.placeholder = "Buscar ícone (ex.: music, book, heart)";
+      search.setAttribute("aria-label", "Buscar ícone");
+      let limit = 120;
+      function render() {
+        grid.replaceChildren();
+        const selected = read("mlg.customApps", []).find(
+          (x) => x.id === app.id,
+        )?.icon;
+        const found = (window.MLGIcons || []).filter((x) =>
+          (x[0] + " " + x[1])
+            .toLowerCase()
+            .includes(search.value.toLowerCase()),
+        );
+        for (const [name, title] of found.slice(0, limit)) {
+          const b = button("", () => {
+            const current = read("mlg.customApps", []).find(
+              (x) => x.id === app.id,
+            );
+            saveApp({ ...current, icon: name });
+            p.status.textContent = "Ícone salvo.";
+            render();
+          });
+          b.setAttribute("aria-label", title);
+          b.setAttribute("aria-pressed", String(selected === name));
+          const i = el("i");
+          i.className = "fa-solid fa-" + name;
+          b.append(i);
+          grid.append(b);
+        }
+        more.hidden = found.length <= limit;
+      }
+      search.oninput = () => {
+        limit = 120;
+        render();
+      };
+      p.body.append(search, grid, more);
+      render();
+    }
+  }
+  function renderPinned() {
+    const target = document.getElementById("mlg-custom-grid");
+    if (!target) return;
+    target.replaceChildren();
+    for (const app of read("mlg.customApps", []).filter(
+      (a) => a.pinned && !a.deleted,
+    )) {
+      const tile = el("div", undefined, "app-icon-container mlg-private-tile"),
+        b = button(
+          "",
+          () => {
+            if (
+              !tile.classList.contains("is-editing") &&
+              !tile.closest(".edit-mode")
+            )
+              runApp(app);
+          },
+          "app-icon",
+        );
+      b.append(appIcon(app), el("span", app.name));
+      b.setAttribute("aria-label", "Abrir " + app.name);
+      const edit = button(
+          "",
+          (e) => {
+            e.stopPropagation();
+            editAppearance(app);
+          },
+          "edit-app-btn",
+        ),
+        remove = button(
+          "",
+          (e) => {
+            e.stopPropagation();
+            saveApp({ ...app, pinned: false });
+          },
+          "delete-btn",
+        );
+      edit.innerHTML = '<i class="fa-solid fa-pen" aria-hidden="true"></i>';
+      remove.textContent = "−";
+      edit.setAttribute("aria-label", "Editar " + app.name);
+      remove.setAttribute(
+        "aria-label",
+        "Retirar " + app.name + " da tela inicial",
+      );
+      let timer;
+      b.onpointerdown = (e) => {
+        if (e.button === 0)
+          timer = setTimeout(() => tile.classList.add("is-editing"), 600);
+      };
+      for (const event of ["pointerup", "pointercancel", "pointerleave"])
+        b.addEventListener(event, () => clearTimeout(timer));
+      b.oncontextmenu = (e) => {
+        e.preventDefault();
+        tile.classList.toggle("is-editing");
+      };
+      tile.append(edit, remove, b);
+      target.append(tile);
+    }
+  }
   function label(text, type = "text", value = "") {
     const l = el("label", text),
       input = el("input");
@@ -120,6 +321,7 @@
       ["mobile", "Celular"],
     ]) {
       const l = label("Plano de fundo · " + name, "file");
+      l.l.className = "mlg-wallpaper-choice";
       l.input.accept = "image/jpeg,image/png,image/webp";
       l.input.onchange = async () => {
         try {
@@ -150,6 +352,7 @@
         "color",
         colors[app.id] || app.color || "#168aff",
       );
+      l.l.className = "mlg-color-choice";
       l.input.oninput = () => {
         colors[app.id] = l.input.value;
         write("mlg.appColors", colors);
@@ -164,6 +367,14 @@
       ...read("mlg.customApps", []).filter((a) => !a.deleted),
     ];
   }
+  async function navigateTo(url) {
+    try {
+      await window.MLGCloud?.flush();
+      location.href = url;
+    } catch (e) {
+      panel("Não foi possível sincronizar").status.textContent = e.message;
+    }
+  }
   function openApp(app) {
     if (app.builtin) {
       MLGHome.open(app.id);
@@ -172,7 +383,7 @@
     runApp(app);
   }
   function drawer() {
-    const p = panel("Seus aplicativos", true),
+    const p = sheet("Seus aplicativos"),
       search = el("input"),
       grid = el("div", undefined, "mlg-drawer-grid"),
       toolbar = el("div", undefined, "mlg-platform-actions");
@@ -222,10 +433,7 @@
             },
             "mlg-drawer-app",
           ),
-          icon = el("span", app.builtin ? "◈" : "▦");
-        icon.style.backgroundColor = /^#[0-9a-f]{6}$/i.test(app.color || "")
-          ? app.color
-          : "#168aff";
+          icon = appIcon(app);
         b.append(
           icon,
           el("strong", app.name),
@@ -233,6 +441,7 @@
         );
         grid.append(b);
       }
+      window.lucide?.createIcons({ root: grid });
       if (!results.length)
         grid.append(
           el("p", "Nenhum app encontrado. Crie um app ou explore a loja."),
@@ -249,7 +458,7 @@
       button("Personalizar", appearance),
       button("Minha IA", () => aiSettings()),
     );
-    p.body.append(search, toolbar, grid);
+    p.body.append(toolbar, grid, search);
     const ai = button("Buscar com IA", async () => {
       try {
         if (!requireAccount()) return;
@@ -261,13 +470,16 @@
         if (
           !(await ask(
             "Busca com IA",
-            "Enviarei a busca e os nomes dos apps ao provedor escolhido, usando sua cota de API.",
+            "Enviarei a busca e os nomes dos apps ao provedor " +
+              keys.provider +
+              ", usando sua cota de API.",
           ))
         )
           return;
         const result = await MLGCloud.api("builder", {
           mode: "search",
           provider: keys.provider,
+          model: keys.model,
           apiKey: keys.key,
           prompt: search.value,
           catalog: allApps().map((a) => ({ id: a.id, name: a.name })),
@@ -281,6 +493,7 @@
     });
     toolbar.prepend(ai);
     render();
+    window.lucide?.createIcons();
   }
   function aiSettings() {
     if (!requireAccount()) return;
@@ -290,13 +503,22 @@
     for (const [value, name] of [
       ["openai", "OpenAI API"],
       ["anthropic", "Anthropic API"],
+      ["gemini", "Google Gemini API"],
+      ["grok", "xAI Grok API"],
     ]) {
       const o = el("option", name);
       o.value = value;
       select.append(o);
     }
     select.value = saved.provider || "openai";
-    const key = label("Chave de API", "password", saved.key || "");
+    const key = label("Chave de API", "password", saved.key || ""),
+      model = label("Modelo (opcional)", "text", saved.model || "");
+    model.input.placeholder = "Padrão do provedor";
+    select.onchange = () => {
+      const same = select.value === saved.provider;
+      key.input.value = same ? saved.key || "" : "";
+      model.input.value = same ? saved.model || "" : "";
+    };
     key.input.autocomplete = "off";
     p.body.append(
       el(
@@ -305,22 +527,28 @@
       ),
       select,
       key.l,
+      model.l,
       button("Salvar conexão", () => {
         if (!key.input.value.trim()) {
           p.status.textContent = "Informe sua chave de API.";
           return;
         }
-        write("mlg.aiKeys", {
-          ...saved,
-          provider: select.value,
-          key: key.input.value.trim(),
-        });
+        write(
+          "mlg.aiKeys",
+          Object.assign(saved, {
+            provider: select.value,
+            model: model.input.value.trim(),
+            key: key.input.value.trim(),
+          }),
+        );
         p.status.textContent = MLGCloud.user
           ? "Conexão guardada no espaço cifrado da conta."
           : "Chave disponível somente nesta sessão. Migre para uma conta para sincronizar com criptografia.";
       }),
       button("Remover chave", () => {
-        write("mlg.aiKeys", { ...saved, provider: "", key: "" });
+        Object.assign(saved, { provider: "", key: "", model: "" });
+        model.input.value = "";
+        write("mlg.aiKeys", saved);
         key.input.value = "";
         p.status.textContent = "Chave removida.";
       }),
@@ -339,6 +567,7 @@
     if (i < 0) list.push(app);
     else list[i] = app;
     write("mlg.customApps", list);
+    renderPinned();
   }
   function builder(existing) {
     if (!requireAccount()) return;
@@ -348,6 +577,7 @@
       code = el("textarea"),
       actions = el("div", undefined, "mlg-platform-actions");
     name.input.maxLength = 60;
+    description.value = existing?.description || "";
     description.placeholder = "Descreva o que o app deve fazer…";
     description.maxLength = 5000;
     description.setAttribute("aria-label", "Descrição para a IA");
@@ -364,15 +594,20 @@
       l.input.checked = existing?.grants?.includes(integration.id) || false;
       grant.append(l.l);
     }
+    const pin = label("Adicionar à tela inicial", "checkbox");
+    pin.input.checked = existing?.pinned ?? true;
+    const appId = existing?.id || crypto.randomUUID();
     const current = () => ({
       ...(existing || {}),
-      id: existing?.id || crypto.randomUUID(),
+      id: appId,
       name: name.input.value.trim().slice(0, 60),
       description: description.value.slice(0, 500),
       code: code.value,
       grants: [...grant.querySelectorAll("input:checked")].map((i) => i.value),
-      color: "#168aff",
-      data: existing?.data || null,
+      color: existing?.color || "#168aff",
+      icon: existing?.icon || "shapes",
+      pinned: pin.input.checked,
+      data: existing?.data ?? null,
     });
     actions.append(
       button("Gerar com minha IA", async () => {
@@ -385,13 +620,16 @@
           if (
             !(await ask(
               "Gerar app com IA",
-              "Usarei sua chave de API para este pedido. O provedor pode consumir créditos. O app fica privado até você decidir publicá-lo.",
+              "Provedor escolhido · " +
+                keys.provider +
+                ". Usarei sua chave de API para este pedido. O provedor pode consumir créditos. O app fica privado até você decidir publicá-lo.",
             ))
           )
             return;
           p.status.textContent = "Criando seu app…";
           const result = await MLGCloud.api("builder", {
             provider: keys.provider,
+            model: keys.model,
             apiKey: keys.key,
             prompt: description.value,
             consent: true,
@@ -414,12 +652,18 @@
       }),
       button(
         "Salvar privado",
-        () => {
+        async () => {
           try {
             const app = current();
             if (!app.name || !app.code) throw Error("Informe nome e código.");
             saveApp(app);
+            if (document.getElementById("app-page")) {
+              await MLGCloud.flush();
+              location.reload();
+              return;
+            }
             p.d.close();
+            if (!existing) editAppearance(app);
           } catch (e) {
             p.status.textContent = e.message;
           }
@@ -451,7 +695,7 @@
         }
       }),
     );
-    p.body.append(name.l, description, actions, grant, code);
+    p.body.append(name.l, description, pin.l, actions, grant, code);
   }
   async function appStore() {
     const p = panel("App Store", true);
@@ -483,6 +727,8 @@
                 data: installed?.data || null,
                 grants: installed?.grants || [],
                 color: "#168aff",
+                icon: "shapes",
+                pinned: true,
               });
               p.status.textContent = "App adicionado à sua gaveta.";
             } catch (e) {
@@ -600,10 +846,24 @@
   }
   function runApp(app, preview = false) {
     if (!requireAccount()) return;
-    const p = panel(app.name || "Prévia", true),
+    if (!preview && !document.getElementById("app-page")) {
+      navigateTo("/apps/?id=" + encodeURIComponent(app.id));
+      return;
+    }
+    const p = preview
+        ? panel(app.name || "Prévia", true)
+        : {
+            d: document.getElementById("app-page"),
+            body: document.getElementById("app-runtime"),
+          },
       bar = el("div", undefined, "mlg-platform-actions"),
       frame = el("iframe"),
       channel = crypto.randomUUID();
+    if (!preview) {
+      document.title = app.name + " · Mlg.";
+      document.getElementById("private-app-title").textContent = app.name;
+      p.d.close = () => navigateTo("/");
+    }
     frame.title = app.name || "App";
     frame.className = "mlg-custom-frame";
     frame.setAttribute("sandbox", "allow-scripts");
@@ -615,9 +875,28 @@
     frame.srcdoc = sandboxDocument(app.code, channel);
     if (!preview) {
       bar.append(
-        button("Editar", () => builder(app)),
+        button("Editar", () =>
+          builder(
+            read("mlg.customApps", []).find((a) => a.id === app.id) || app,
+          ),
+        ),
+        button("Ícone e cor", () => editAppearance(app)),
+        button(
+          app.pinned ? "Retirar do início" : "Adicionar ao início",
+          (e) => {
+            const current =
+              read("mlg.customApps", []).find((a) => a.id === app.id) || app;
+            saveApp({ ...current, pinned: !current.pinned });
+            e.currentTarget.textContent = current.pinned
+              ? "Adicionar ao início"
+              : "Retirar do início";
+          },
+        ),
         button("Remover da gaveta", () => {
-          saveApp({ ...app, deleted: true });
+          saveApp({
+            ...read("mlg.customApps", []).find((a) => a.id === app.id),
+            deleted: true,
+          });
           p.d.close();
         }),
       );
@@ -755,6 +1034,7 @@
                 "mlg.customApps",
                 read("mlg.customApps", []).filter((a) => a.id !== app.id),
               );
+              renderPinned();
               render();
             }
           }),
@@ -768,14 +1048,37 @@
     await MLGAccount.ready;
     applyWallpaper();
     matchMedia("(max-width:700px)").addEventListener("change", applyWallpaper);
+    if (document.getElementById("app-page")) {
+      const id = new URLSearchParams(location.search).get("id"),
+        app = read("mlg.customApps", []).find((x) => x.id === id && !x.deleted);
+      if (app) runApp(app);
+      else {
+        document.getElementById("app-runtime").textContent = MLGAccount.isGuest
+          ? "Entre na sua conta para abrir este app."
+          : "Este app não está na sua conta.";
+      }
+      return;
+    }
     if (!document.getElementById("home-screen")) return;
+    const custom = el("div", undefined, "app-grid mlg-custom-grid");
+    custom.id = "mlg-custom-grid";
+    document.getElementById("app-grid").after(custom);
+    renderPinned();
+    document.addEventListener("pointerdown", (e) => {
+      custom.querySelectorAll(".is-editing").forEach((tile) => {
+        if (!tile.contains(e.target)) tile.classList.remove("is-editing");
+      });
+    });
     const dock = el("nav", undefined, "mlg-platform-dock");
     dock.setAttribute("aria-label", "Aplicativos e personalização");
     dock.append(
-      button("⌕ Buscar apps", drawer),
-      button("▦ Gaveta", drawer),
-      button("＋ Criar", () => builder()),
-      button("◐ Aparência", appearance),
+      button("Buscar apps", () => {
+        drawer();
+        document.querySelector(".mlg-app-drawer input[type=search]")?.focus();
+      }),
+      button("Gaveta", drawer),
+      button("Criar", () => builder()),
+      button("Aparência", appearance),
       button("Meus apps", manageApps),
     );
     if (MLGCloud.user?.role === "admin") {
@@ -783,6 +1086,22 @@
       a.href = "/admin/";
       dock.append(a);
     }
+    [
+      "magnifying-glass",
+      "grip",
+      "plus",
+      "palette",
+      "layer-group",
+      "shield-halved",
+    ].forEach((glyph, i) => {
+      const b = dock.children[i];
+      if (!b) return;
+      const icon = el("i");
+      icon.className = "fa-solid fa-" + glyph;
+      icon.setAttribute("aria-hidden", "true");
+      b.prepend(icon);
+    });
+    for (const b of [...dock.children].slice(0, 2)) b.dataset.drawerOpen = "";
     document.body.append(dock);
   }
   window.MLGPlatform = {
@@ -793,6 +1112,8 @@
     appStore,
     runApp,
     sandboxDocument,
+    editAppearance,
+    renderPinned,
   };
   document.addEventListener("DOMContentLoaded", init);
 })();

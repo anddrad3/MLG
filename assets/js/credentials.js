@@ -1,8 +1,52 @@
 /* Shared password policy. Existing passwords continue to work at sign-in. */
-(function(root,factory){const api=factory();if(typeof module==='object')module.exports=api;else root.MLGCredentials=api;})(globalThis,()=>{
- function inspect(value){const s=String(value),lower=s.toLowerCase();let sequence=false;for(let i=0;i<lower.length-2;i++){const part=lower.slice(i,i+3);for(const alphabet of ['abcdefghijklmnopqrstuvwxyz','0123456789','zyxwvutsrqponmlkjihgfedcba','9876543210'])if(alphabet.includes(part))sequence=true;}const valid=s.length>=8&&s.length<=128&&/[a-z]/.test(s)&&/[A-Z]/.test(s)&&/\d/.test(s)&&/[^A-Za-z0-9\s]/.test(s)&&!sequence;return {valid,score:valid?(s.length>=12?3:2):1,label:valid?(s.length>=12?'Forte':'Média'):'Fraca',message:'Use 8 ou mais caracteres, maiúsculas, minúsculas, números e símbolos. Evite sequências de 3 letras ou números, como abc ou 123.'};}
- function suggest(length=18){const chars='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*?';let s;do{s=Array.from(crypto.getRandomValues(new Uint32Array(Math.max(18,Math.min(128,Number(length)||18)))),n=>chars[n%chars.length]).join('');}while(!strongInspect(s).strong);return s;}
- const originalInspect=inspect;
- function strongInspect(value){const result=originalInspect(value),s=String(value);const missing=[];if(s.length<8)missing.push('pelo menos 8 caracteres');if(!/[a-z]/.test(s))missing.push('letras minúsculas');if(!/[A-Z]/.test(s))missing.push('letras maiúsculas');if(!/\d/.test(s))missing.push('números');if(!/[^A-Za-z0-9\s]/.test(s))missing.push('símbolos');const phone=/(?:\d[\s().+-]*){8,}/.test(s),repeated=/(.)\1{3,}/.test(s);const valid=result.valid&&!phone&&!repeated,strong=valid&&s.length>=12;return {...result,strong,valid,score:strong?3:valid?2:1,label:strong?'Forte':valid?'Média':'Fraca',message:strong?'Senha forte. Guarde-a em um gerenciador.':valid?'Senha média aceita. Use 12 ou mais caracteres para torná-la forte.':missing.length?'Adicione '+missing.join(', ')+'.':'Evite telefones, sequências de 3 letras ou números e caracteres repetidos.'};}
- return {inspect:strongInspect,suggest};
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object") module.exports = api;
+  else root.MLGCredentials = api;
+})(globalThis, () => {
+  function suggest(length = 18) {
+    const chars =
+      "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*?";
+    let s;
+    do {
+      s = Array.from(
+        crypto.getRandomValues(
+          new Uint32Array(Math.max(18, Math.min(128, Number(length) || 18))),
+        ),
+        (n) => chars[n % chars.length],
+      ).join("");
+    } while (!inspect(s).strong);
+    return s;
+  }
+  function inspect(value) {
+    const s = String(value);
+    const missing = [];
+    if (s.length < 8) missing.push("pelo menos 8 caracteres");
+    if (!/[a-z]/.test(s)) missing.push("letras minúsculas");
+    if (!/[A-Z]/.test(s)) missing.push("letras maiúsculas");
+    if (!/\d/.test(s)) missing.push("números");
+    if (!/[^A-Za-z0-9\s]/.test(s)) missing.push("símbolos");
+    const sequence =
+      /(?:012|123|234|345|456|567|678|789|987|876|765|654|543|432|321|210)/.test(
+        s,
+      );
+    const valid = !missing.length && s.length <= 128 && !sequence,
+      strong = valid && s.length >= 12;
+    return {
+      strong,
+      valid,
+      score: strong ? 3 : valid ? 2 : 1,
+      label: strong ? "Forte" : valid ? "Média" : "Fraca",
+      message: strong
+        ? "Senha forte. Guarde-a em um gerenciador."
+        : valid
+          ? "Senha média aceita. Use 12 ou mais caracteres para torná-la forte."
+          : missing.length
+            ? "Adicione " + missing.join(", ") + "."
+            : sequence
+              ? "Evite sequências de 3 números como 123 ou 654."
+              : "Use no máximo 128 caracteres.",
+    };
+  }
+  return { inspect, suggest };
 });

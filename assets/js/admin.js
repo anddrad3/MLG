@@ -10,6 +10,67 @@
     b.onclick = action;
     return b;
   };
+  function mailSettings() {
+    const d = el("dialog");
+    d.className = "mlg-dialog mlg-platform-panel";
+    const f = el("form"),
+      body = el("section");
+    body.className = "mlg-platform-body";
+    const title = el("h2", "E-mail de recuperação"),
+      info = el(
+        "p",
+        "Use uma senha de app do Gmail. Ela fica cifrada no servidor e nunca aparece no código público. Limite do MLG: 50 mensagens por dia.",
+      ),
+      sender = el("input"),
+      password = el("input"),
+      status = el("p");
+    sender.value = "";
+    sender.readOnly = true;
+    sender.setAttribute("aria-label", "Gmail remetente");
+    password.type = "password";
+    password.required = true;
+    password.autocomplete = "new-password";
+    password.setAttribute("aria-label", "Senha de app do Gmail");
+    const help = el("a", "Abrir senhas de app do Google");
+    help.href = "https://myaccount.google.com/apppasswords";
+    help.target = "_blank";
+    help.rel = "noopener noreferrer";
+    const save = btn("Salvar configuração", () => {});
+    save.type = "submit";
+    const close = btn("Fechar", () => d.close());
+    body.append(title, info, help, sender, password, save, status, close);
+    f.append(body);
+    d.append(f);
+    d.addEventListener("close", () => d.remove(), { once: true });
+    document.body.append(d);
+    d.showModal();
+    MLGCloud.eyes(body);
+    api("admin/mail")
+      .then((r) => {
+        sender.value = r.sender;
+        status.textContent = r.configured
+          ? "Gmail configurado. Para substituir, informe uma nova senha de app."
+          : "Envio ainda não configurado.";
+      })
+      .catch((e) => (status.textContent = e.message));
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      save.disabled = true;
+      try {
+        await api("admin/mail", {
+          user: sender.value,
+          password: password.value,
+        });
+        password.value = "";
+        status.textContent =
+          "Configuração salva. No seu perfil, abra Recuperação por e-mail e envie a confirmação para testar.";
+      } catch (e) {
+        status.textContent = e.message;
+      } finally {
+        save.disabled = false;
+      }
+    };
+  }
   let data = null,
     tab = "overview";
   const api = (...args) => MLGCloud.api(...args);
@@ -28,6 +89,16 @@
   }
   async function load() {
     data = await api("admin/overview");
+    const intro = document.querySelector(".admin-intro");
+    if (!intro.querySelector("[data-mail-options]")) {
+      const options = el("div");
+      options.dataset.mailOptions = "";
+      options.append(
+        btn("Configurar e-mail", mailSettings),
+        btn("Recuperação da minha conta", () => MLGCloud.recoverySettings()),
+      );
+      intro.append(options);
+    }
     status("");
     const summary = document.getElementById("admin-summary");
     summary.replaceChildren();
@@ -274,7 +345,10 @@
       (b) =>
         (b.onclick = () => {
           tab = b.dataset.tab;
-          run(render);
+          run(async () => {
+            await render();
+            window.MLGMotion?.enter(document.getElementById("admin-content"));
+          });
         }),
     );
     await run(load);

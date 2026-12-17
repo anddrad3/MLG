@@ -28,7 +28,7 @@
     document.getElementById('indicators-grid').before(toolbar);
     const yearButton=document.createElement('button');yearButton.type='button';yearButton.dataset.view='year';yearButton.textContent='Ano completo';toolbar.querySelector('.mlg-view-switch').append(yearButton);
     function setView(mode){if(!['overview','desk','year'].includes(mode))mode='desk';const desk=mode==='desk';document.body.classList.toggle('mlg-desk',desk);document.body.classList.toggle('mlg-year',mode==='year');document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===mode)));syncLedger();columnNotes.forEach(d=>d.open=false);MLGFinance.dockCalculator(desk,desk?slot:document.body);slot.hidden=!desk;try{appStorage.setItem('mlg.financeView',mode);}catch{};window.dispatchEvent(new Event('mlg-view-change'));}
-    toolbar.addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(b)setView(b.dataset.view);});
+    toolbar.addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(b&&b.getAttribute('aria-pressed')!=='true'){setView(b.dataset.view);window.MLGMotion?.enter(document.getElementById('main-app-container'));}});
     setView('overview');
   }
   if(window.MLGFinance)init();else window.addEventListener('mlg-finance-ready',init,{once:true});

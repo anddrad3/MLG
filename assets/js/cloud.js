@@ -253,7 +253,7 @@
     const d = document.createElement("dialog");
     d.className = "mlg-dialog mlg-auth-gate mlg-cloud-modal";
     d.innerHTML =
-      '<form class="mlg-account-form"><header><a href="/" class="mlg-auth-brand"><img src="/assets/logo.png" alt=""><span>Mlg.<small>my life graphs</small></span></a><button type="button" data-close aria-label="Fechar">×</button></header><div class="mlg-cloud-columns"><aside><span>SEU ESPAÇO, EM TODO LUGAR</span><h2></h2><p>Uma conta para organizar, criar e conectar. Seus dados privados são cifrados antes de sair deste aparelho.</p><small>Guarde seu kit de recuperação. Ele é a única forma de recuperar os dados se você perder todos os dispositivos autorizados.</small></aside><section data-body></section></div><p role="status" data-error></p></form>';
+      '<form class="mlg-account-form"><header><a href="/" class="mlg-auth-brand"><img src="/assets/logo.png" alt=""><span>Mlg.<small>my life graphs</small></span></a><button type="button" data-close aria-label="Fechar">×</button></header><div class="mlg-cloud-columns"><aside><span>SEU ESPAÇO, EM TODO LUGAR</span><h2></h2><p>Uma conta para organizar, criar e conectar. Seus dados privados são cifrados antes de sair deste aparelho.</p><small>Confirme seu e-mail para recuperar o acesso. Seus dados e preferências ficam salvos na conta, com recuperação protegida pelo servidor.</small></aside><section data-body></section></div><p role="status" data-error></p></form>';
     d.querySelector("h2").textContent = title;
     d.querySelector("[data-close]").onclick = () => d.close();
     d.addEventListener("close", () => d.remove(), { once: true });
@@ -270,11 +270,14 @@
       span.append(input);
       const b = document.createElement("button");
       b.type = "button";
-      b.textContent = "◉";
+      b.innerHTML = '<i class="fa-solid fa-eye" aria-hidden="true"></i>';
       b.setAttribute("aria-label", "Mostrar senha ou PIN");
       b.onclick = () => {
         const show = input.type === "password";
         input.type = show ? "text" : "password";
+        b.innerHTML = show
+          ? '<i class="fa-solid fa-eye-slash" aria-hidden="true"></i>'
+          : '<i class="fa-solid fa-eye" aria-hidden="true"></i>';
         b.setAttribute(
           "aria-label",
           show ? "Ocultar senha ou PIN" : "Mostrar senha ou PIN",
@@ -332,11 +335,16 @@
     user = result.user;
     privateKey = await deviceKey(user.id);
     if (!privateKey) {
-      if (!recovery)
+      if (!recovery && user.recovery?.assisted) {
+        const value = await api("auth/device-key");
+        privateKey = await V.importPrivate(value.privateKey);
+      }
+      if (!recovery && !privateKey)
         throw Error(
           "Conta autenticada. Abra seus dados com o kit de recuperação ou use o QR de um aparelho autorizado.",
         );
-      privateKey = await V.unwrap(user.wrappedKey, recovery, user.id);
+      if (!privateKey)
+        privateKey = await V.unwrap(user.wrappedKey, recovery, user.id);
       await deviceKey(user.id, privateKey);
     }
     await hydrate(fallback);
@@ -391,7 +399,7 @@
       signUp.setAttribute("aria-pressed", String(mode === "register"));
       if (mode === "register") {
         body.innerHTML =
-          '<div class="mlg-auth-heading"><h3>Crie sua conta</h3><p data-step>1 de 3 · Identidade</p></div><fieldset data-step-one><label>Nome<input name="name" minlength="2" maxlength="60" required autocomplete="name"></label><label>E-mail<input name="email" type="email" required autocomplete="email"></label><div data-photo></div></fieldset><fieldset data-step-two hidden disabled><label>Senha · média ou forte<input name="password" type="password" minlength="8" maxlength="128" required autocomplete="new-password"></label><label>Repita a senha<input name="confirm" type="password" required autocomplete="new-password"></label><div data-strength></div><button type="button" data-suggest>Sugerir senha</button></fieldset><fieldset data-step-three hidden disabled><p>Cadastre os dois. Ao abrir um app, escolha qual usar.</p><div class="mlg-two"><label>PIN · 4 dígitos<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required></label><label>Repita o PIN<input name="pinConfirm" type="password" inputmode="numeric" maxlength="4" required></label></div><div class="mlg-two"><div><small>Desenho · 4 ou mais pontos</small><div data-pattern></div></div><div><small>Repita o desenho</small><div data-confirm-pattern></div></div></div><label class="mlg-ack"><input type="checkbox" name="recoveryAck" required> Vou baixar e guardar meu kit secreto de recuperação.</label></fieldset><button class="mlg-primary" type="submit">Continuar →</button><button type="button" data-back>Já tenho conta</button>';
+          '<div class="mlg-auth-heading"><h3>Crie sua conta</h3><p data-step>1 de 3 · Identidade</p></div><fieldset data-step-one><label>Nome<input name="name" minlength="2" maxlength="60" required autocomplete="name"></label><label>E-mail<input name="email" type="email" required autocomplete="email"></label><div data-photo></div></fieldset><fieldset data-step-two hidden disabled><label>Senha · média ou forte<input name="password" type="password" minlength="8" maxlength="128" required autocomplete="new-password"></label><label>Repita a senha<input name="confirm" type="password" required autocomplete="new-password"></label><div data-strength></div><button type="button" data-suggest>Sugerir senha</button></fieldset><fieldset data-step-three hidden disabled><p>Cadastre os dois. Ao abrir um app, escolha qual usar.</p><div class="mlg-two"><label>PIN · 4 dígitos<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required></label><label>Repita o PIN<input name="pinConfirm" type="password" inputmode="numeric" maxlength="4" required></label></div><div class="mlg-two"><div><small>Desenho · 4 ou mais pontos</small><div data-pattern></div></div><div><small>Repita o desenho</small><div data-confirm-pattern></div></div></div><label class="mlg-ack"><input type="checkbox" name="recoveryAck" required> Aceito a recuperação assistida: o servidor guarda uma chave protegida para recuperar meus dados após validar meu acesso.</label></fieldset><button class="mlg-primary" type="submit">Continuar →</button><button type="button" data-back>Já tenho conta</button>';
         if (adminClaim) {
           form.elements.email.value = "mylifegraphs@gmail.com";
         }
@@ -429,7 +437,7 @@
             " de 3 · " +
             ["Identidade", "Senha da conta", "Acesso aos apps"][step - 1];
           body.querySelector("[type=submit]").textContent =
-            step === 3 ? "Criar e baixar kit" : "Continuar →";
+            step === 3 ? "Criar minha conta" : "Continuar →";
           body.querySelector("[data-back]").textContent =
             step === 1 ? "Já tenho conta" : "← Voltar";
         }
@@ -470,7 +478,7 @@
                 "Escolha e repita o desenho com pelo menos 4 pontos.",
               );
             if (!f.recoveryAck.checked)
-              throw Error("Confirme que guardará seu kit.");
+              throw Error("Confirme a recuperação assistida.");
             const id = crypto.randomUUID(),
               keys = await V.create(id),
               pinSalt = salt(),
@@ -502,6 +510,8 @@
               publicKey: keys.publicKey,
               wrappedKey: keys.wrapped,
               recoveryProof: keys.recoveryProof,
+              assistedKey: await V.exportPrivate(keys.privateKey),
+              assistedConsent: true,
             });
             user = result.user;
             if (adminClaim) {
@@ -518,30 +528,44 @@
               warning:
                 "Guarde offline. Quem tiver este arquivo pode recuperar sua conta e seus dados.",
             };
-            download(kit, "MLG-kit-de-recuperacao.json");
+            // Legacy kit remains an optional extra; no automatic download.
             await hydrate({ profile: p, storage: migration?.storage || {} });
             body.replaceChildren();
             const text = document.createElement("p");
             text.textContent =
-              "Conta criada. O kit foi baixado. Guarde-o fora deste dispositivo; não o envie a ninguém.";
+              "Conta criada. Confirme seu e-mail para ativar a recuperação de senha. Você também pode guardar um kit opcional.";
             const again = document.createElement("button");
             again.type = "button";
-            again.textContent = "Baixar o kit novamente";
+            again.textContent = "Baixar kit opcional";
             again.onclick = () => download(kit, "MLG-kit-de-recuperacao.json");
             const done = document.createElement("button");
             done.type = "button";
             done.className = "mlg-primary";
             done.textContent =
-              user.role === "admin"
-                ? "Guardei meu kit · Ativar Authenticator"
-                : "Guardei meu kit · Entrar";
+              user.role === "admin" ? "Ativar Authenticator" : "Entrar no MLG";
             done.onclick = () => {
               if (user.role === "admin") {
                 d.close();
                 mfaSetup();
               } else location.reload();
             };
-            body.append(text, again, done);
+            const verify = document.createElement("button");
+            verify.type = "button";
+            verify.textContent = "Enviar confirmação de e-mail";
+            verify.onclick = async () => {
+              try {
+                await api("auth/email-send", {});
+                text.textContent = "Confira sua caixa de entrada e spam.";
+              } catch (e) {
+                error.textContent = e.message;
+              }
+            };
+            if (!user.recovery?.mailConfigured) {
+              verify.hidden = true;
+              text.textContent =
+                "Conta criada. O envio de e-mails ainda não está disponível. Guarde o kit opcional ou ative a confirmação no perfil assim que o envio estiver disponível.";
+            }
+            body.append(text, verify, again, done);
             form.onsubmit = (e) => e.preventDefault();
           } catch (e) {
             error.textContent = e.message;
@@ -579,14 +603,14 @@
         };
       } else {
         body.innerHTML =
-          '<h3>Entre no seu espaço</h3><label>E-mail<input name="email" type="email" required autocomplete="username"></label><label>Senha<input name="password" type="password" required autocomplete="current-password" maxlength="128"></label><label data-mfa hidden>Authenticator<input name="mfa" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><details><summary>Primeiro acesso neste aparelho?</summary><p>Use seu kit para abrir os dados cifrados, ou entre com QR.</p><input name="kit" type="file" accept="application/json,.json" aria-label="Kit de recuperação"></details><button class="mlg-primary" type="submit">Entrar</button><div class="mlg-two"><button type="button" data-register>Criar conta</button><button type="button" data-qr>Entrar com QR</button></div><button type="button" data-recover>Esqueci minha senha</button>';
+          '<h3>Entre no seu espaço</h3><label>E-mail<input name="email" type="email" required autocomplete="username"></label><label>Senha<input name="password" type="password" required autocomplete="current-password" maxlength="128"></label><label data-mfa hidden>Authenticator<input name="mfa" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><details><summary>Primeiro acesso neste aparelho?</summary><p>Contas com recuperação assistida abrem os dados após o login. Contas antigas podem usar o kit ou autorizar este aparelho por QR.</p><input name="kit" type="file" accept="application/json,.json" aria-label="Kit de recuperação"></details><button class="mlg-primary" type="submit">Entrar</button><div class="mlg-two"><button type="button" data-register>Criar conta</button><button type="button" data-qr>Entrar com QR</button></div><button type="button" data-recover>Esqueci minha senha</button>';
         body.querySelector("[data-register]").onclick = () => {
           mode = "register";
           render();
         };
         body.querySelector("[data-recover]").onclick = () => {
-          mode = "recover";
-          render();
+          d.close();
+          emailRecovery();
         };
         body.querySelector("[data-qr]").onclick = () =>
           qrLogin(d, body, error).catch((e) => (error.textContent = e.message));
@@ -783,17 +807,18 @@
       body = d.querySelector("[data-body]");
     body.innerHTML =
       '<h3>Conecte seu Authenticator</h3><p>Abra o aplicativo Google Authenticator ou Microsoft Authenticator no celular. Na próxima etapa, você adicionará a conta MLG dentro dele.</p><label>Senha da conta MLG<input name="password" type="password" required autocomplete="current-password"></label><label data-current-mfa>Código do Authenticator já conectado<input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><button class="mlg-primary">Continuar · mostrar QR</button>';
-    body.querySelector('[data-current-mfa]').hidden = !user?.mfa;
-    body.querySelector('[name=code]').required = !!user?.mfa;
+    body.querySelector("[data-current-mfa]").hidden = !user?.mfa;
+    body.querySelector("[name=code]").required = !!user?.mfa;
     eyes(body);
-    let pending = false, busy = false;
+    let pending = false,
+      busy = false;
     d.querySelector("form").onsubmit = async (e) => {
       e.preventDefault();
       if (busy) return;
       busy = true;
-      const submit = body.querySelector('.mlg-primary');
+      const submit = body.querySelector(".mlg-primary");
       submit.disabled = true;
-      d.querySelector('[data-error]').textContent = '';
+      d.querySelector("[data-error]").textContent = "";
       try {
         const f = d.querySelector("form").elements;
         if (!pending) {
@@ -805,39 +830,57 @@
           const img = document.createElement("img");
           img.src = result.qr;
           img.alt = "Código QR do Authenticator";
-          img.className = 'mlg-authenticator-qr';
-          const instructions = document.createElement('div');
-          instructions.className = 'mlg-authenticator-steps';
-          instructions.innerHTML = '<h3>Leia dentro do Authenticator</h3><ol><li>Abra <strong>Google Authenticator</strong> → <strong>+</strong> → <strong>Ler um código QR</strong>.</li><li>Aponte o leitor do aplicativo para este QR.</li><li>Digite abaixo os 6 números que aparecerem na conta <strong>MLG</strong>.</li></ol><p>Se abrir uma pesquisa no Google, você usou a câmera ou o Lens. Volte e use o leitor dentro do Authenticator.</p>';
-          const manual = document.createElement('details');
-          manual.className = 'mlg-authenticator-manual';
-          const summary = document.createElement('summary');
-          summary.textContent = 'Estou no mesmo celular / inserir chave manualmente';
-          const help = document.createElement('p');
-          help.textContent = 'No Google Authenticator, toque em + → Inserir chave de configuração. Nome: MLG (' + user.email + '). Tipo: Baseada no tempo. Cole a chave abaixo. Não cole no Google nem envie a ninguém.';
+          img.className = "mlg-authenticator-qr";
+          const instructions = document.createElement("div");
+          instructions.className = "mlg-authenticator-steps";
+          instructions.innerHTML =
+            "<h3>Leia dentro do Authenticator</h3><ol><li>Abra <strong>Google Authenticator</strong> → <strong>+</strong> → <strong>Ler um código QR</strong>.</li><li>Aponte o leitor do aplicativo para este QR.</li><li>Digite abaixo os 6 números que aparecerem na conta <strong>MLG</strong>.</li></ol><p>Se abrir uma pesquisa no Google, você usou a câmera ou o Lens. Volte e use o leitor dentro do Authenticator.</p>";
+          const manual = document.createElement("details");
+          manual.className = "mlg-authenticator-manual";
+          const summary = document.createElement("summary");
+          summary.textContent =
+            "Estou no mesmo celular / inserir chave manualmente";
+          const help = document.createElement("p");
+          help.textContent =
+            "No Google Authenticator, toque em + → Inserir chave de configuração. Nome: MLG (" +
+            user.email +
+            "). Tipo: Baseada no tempo. Cole a chave abaixo. Não cole no Google nem envie a ninguém.";
           const code = document.createElement("code");
           code.textContent = result.secret;
-          const copy = document.createElement('button');
-          copy.type = 'button'; copy.textContent = 'Copiar chave de configuração';
-          copy.onclick = async () => { try { await navigator.clipboard.writeText(result.secret); copy.textContent = 'Chave copiada · cole no Authenticator'; } catch { copy.textContent = 'Selecione a chave acima e copie manualmente'; } };
+          const copy = document.createElement("button");
+          copy.type = "button";
+          copy.textContent = "Copiar chave de configuração";
+          copy.onclick = async () => {
+            try {
+              await navigator.clipboard.writeText(result.secret);
+              copy.textContent = "Chave copiada · cole no Authenticator";
+            } catch {
+              copy.textContent = "Selecione a chave acima e copie manualmente";
+            }
+          };
           manual.append(summary, help, code, copy);
-          manual.addEventListener('toggle', () => { img.hidden = manual.open; });
+          manual.addEventListener("toggle", () => {
+            img.hidden = manual.open;
+          });
           const label = document.createElement("label");
           label.textContent = "Código de 6 dígitos exibido no Authenticator";
           const input = document.createElement("input");
           input.name = "code";
           input.inputMode = "numeric";
           input.maxLength = 6;
-          input.minLength = 6; input.pattern = '[0-9]{6}'; input.required = true;
-          input.autocomplete = 'one-time-code';
+          input.minLength = 6;
+          input.pattern = "[0-9]{6}";
+          input.required = true;
+          input.autocomplete = "one-time-code";
           label.append(input);
-          const hint = document.createElement('small');
-          hint.textContent = 'O código muda a cada 30 segundos. Se for recusado, aguarde o próximo e confira o horário automático do celular.';
+          const hint = document.createElement("small");
+          hint.textContent =
+            "O código muda a cada 30 segundos. Se for recusado, aguarde o próximo e confira o horário automático do celular.";
           const b = document.createElement("button");
           b.className = "mlg-primary";
           b.textContent = "Confirmar e ativar";
-          d.classList.add('mlg-mfa-scan');
-          d.querySelector('aside').replaceChildren(instructions);
+          d.classList.add("mlg-mfa-scan");
+          d.querySelector("aside").replaceChildren(instructions);
           body.append(img, manual, label, hint, b);
           pending = true;
         } else {
@@ -854,6 +897,122 @@
       }
     };
   }
+  function emailRecovery() {
+    const token = new URLSearchParams(location.hash.slice(1)).get(
+        "reset-password",
+      ),
+      d = modal(token ? "Escolha uma nova senha" : "Recuperar acesso"),
+      body = d.querySelector("[data-body]"),
+      f = d.querySelector("form"),
+      error = d.querySelector("[data-error]");
+    body.innerHTML = token
+      ? '<label>Nova senha<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label><label>Repita a senha<input name="confirm" type="password" required></label><div data-strength></div><label>Código do Authenticator, se ativado<input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><button class="mlg-primary">Salvar nova senha</button>'
+      : '<p>Enviaremos um link de uso único, válido por 15 minutos, ao seu e-mail confirmado.</p><label>E-mail<input name="email" type="email" autocomplete="email" required></label><button class="mlg-primary">Enviar link de recuperação</button><button type="button" data-legacy>Tenho um kit antigo</button>';
+    if (token) {
+      eyes(body);
+      strength(f.elements.password, body.querySelector("[data-strength]"));
+    } else
+      body.querySelector("[data-legacy]").onclick = () => {
+        d.close();
+        login("recover");
+      };
+    let busy = false;
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      if (busy) return;
+      busy = true;
+      const b = body.querySelector(".mlg-primary");
+      b.disabled = true;
+      try {
+        if (token) {
+          if (f.elements.password.value !== f.elements.confirm.value)
+            throw Error("As senhas não coincidem.");
+          await api("auth/reset-confirm", {
+            token,
+            password: f.elements.password.value,
+            code: f.elements.code.value,
+          });
+          history.replaceState(null, "", location.pathname);
+          body.textContent =
+            "Senha alterada. Entre novamente com a nova senha.";
+          const next = document.createElement("button");
+          next.type = "button";
+          next.textContent = "Entrar";
+          next.onclick = () => {
+            d.close();
+            login();
+          };
+          body.append(next);
+        } else {
+          const result = await api("auth/reset-request", {
+            email: f.elements.email.value,
+          });
+          error.textContent = result.message;
+        }
+      } catch (e) {
+        error.textContent = e.message;
+      } finally {
+        busy = false;
+        b.disabled = false;
+      }
+    };
+  }
+  function recoverySettings() {
+    const d = modal("Recuperação da conta"),
+      body = d.querySelector("[data-body]"),
+      f = d.querySelector("form"),
+      error = d.querySelector("[data-error]");
+    body.innerHTML =
+      '<p data-info></p><label>Senha atual<input name="password" type="password" autocomplete="current-password" required></label><label>Authenticator, se ativado<input name="code" inputmode="numeric" maxlength="6"></label><label class="mlg-ack"><input name="consent" type="checkbox" required> Autorizar o servidor a guardar uma chave protegida para recuperar meus dados.</label><button class="mlg-primary">Ativar recuperação assistida</button><button type="button" data-verify>Enviar confirmação de e-mail</button>';
+    eyes(body);
+    api("auth/recovery-status")
+      .then((r) => {
+        if (r.assisted) {
+          for (const child of body.children)
+            if (!child.matches("[data-info],[data-verify]"))
+              child.hidden = true;
+        }
+        body.querySelector("[data-verify]").hidden =
+          r.verified || !r.assisted || !r.mailConfigured;
+        body.querySelector("[data-info]").textContent = !r.mailConfigured
+          ? "O administrador ainda precisa configurar o Gmail."
+          : r.verified
+            ? "E-mail confirmado. Recuperação disponível."
+            : r.assisted
+              ? "Chave protegida salva. Confirme seu e-mail."
+              : "Ative a recuperação neste aparelho já autorizado. Nenhum dado será apagado.";
+      })
+      .catch((e) => (error.textContent = e.message));
+    body.querySelector("[data-verify]").onclick = async () => {
+      try {
+        await api("auth/email-send", {});
+        error.textContent =
+          "Enviamos o link. Confira sua caixa de entrada e spam.";
+      } catch (e) {
+        error.textContent = e.message;
+      }
+    };
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const b = body.querySelector(".mlg-primary");
+      b.disabled = true;
+      try {
+        if (!privateKey) throw Error("Autorize este aparelho primeiro.");
+        await api("auth/recovery-enroll", {
+          privateKey: await V.exportPrivate(privateKey),
+          consent: f.elements.consent.checked,
+          password: f.elements.password.value,
+          code: f.elements.code.value,
+        });
+        d.close();
+        recoverySettings();
+      } catch (e) {
+        error.textContent = e.message;
+      } finally {
+        b.disabled = false;
+      }
+    };
+  }
   const ready = (async () => {
     try {
       const config = await fetch("/api/config", {
@@ -865,6 +1024,11 @@
       user = result.user;
       if (user) {
         privateKey = await deviceKey(user.id);
+        if (!privateKey && user.recovery?.assisted) {
+          const value = await api("auth/device-key");
+          privateKey = await V.importPrivate(value.privateKey);
+          await deviceKey(user.id, privateKey);
+        }
         if (privateKey) await hydrate();
       }
     } catch (e) {
@@ -917,6 +1081,8 @@
     resolveConflict,
     schedule,
     eyes,
+    recoverySettings,
+    emailRecovery,
     strength,
     mfaSetup,
     readKit,
@@ -983,6 +1149,28 @@
     ready.then(() => {
       if (enabled && location.hash.startsWith("#approve-device="))
         approveDevice().catch((e) => emit("error", e.message));
+      if (enabled && location.hash.startsWith("#reset-password="))
+        emailRecovery();
+      if (enabled && location.hash.startsWith("#verify-email=")) {
+        const token = new URLSearchParams(location.hash.slice(1)).get(
+          "verify-email",
+        );
+        const d = modal("Confirmar e-mail"),
+          b = document.createElement("button");
+        b.type = "button";
+        b.textContent = "Confirmar meu e-mail";
+        b.onclick = async () => {
+          try {
+            await api("auth/email-confirm", { token });
+            history.replaceState(null, "", location.pathname);
+            d.querySelector("[data-body]").textContent =
+              "E-mail confirmado. A recuperação está pronta.";
+          } catch (e) {
+            d.querySelector("[data-error]").textContent = e.message;
+          }
+        };
+        d.querySelector("[data-body]").append(b);
+      }
       if (enabled && location.hash.startsWith("#admin-claim="))
         login("register");
     }),

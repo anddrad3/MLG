@@ -130,10 +130,15 @@ test('calculator keyboard and paid sorting work without paginated lists',async t
  card.dispatchEvent(new a.w.KeyboardEvent('keydown',{key:'Delete',bubbles:true,cancelable:true}));assert.equal(a.$('delete-item-modal').classList.contains('hidden'),false);a.click('delete-item-confirm-btn');assert.equal(a.state().financialData['2026-10'].despesas.length,0);
 });
 test('private reference imports exact counts without totals, placeholders or repeated rows',{skip:!process.env.MLG_REFERENCE_WORKBOOK},async t=>{
- // Reference changed on 2026-11-30; baseline HEAD and current import both yield 271 incomes, 1452 expenses and 38 notes.
+ // Local workbook updated on 2026-12-08. Verified against ae98cdf before updating the fixture expectations.
  const a=await app(t),workbook=XLSX.read(fs.readFileSync(process.env.MLG_REFERENCE_WORKBOOK));
- await importWorkbook(a,workbook);await importWorkbook(a,workbook);
- const months=Object.values(a.state().financialData);assert.equal(months.reduce((n,m)=>n+m.entradas.length,0),271);assert.equal(months.reduce((n,m)=>n+m.despesas.length,0),1452);assert.equal(a.w.MLGFinance.exportNotes().length-1,38);
+ for(let pass=1;pass<=2;pass++){
+   await importWorkbook(a,workbook);
+   const months=Object.values(a.state().financialData);
+   assert.equal(months.reduce((n,m)=>n+m.entradas.length,0),271);
+   assert.equal(months.reduce((n,m)=>n+m.despesas.length,0),1444);
+   assert.equal(a.w.MLGFinance.exportNotes().length-1,38);
+ }
 });
 test('currency input retains Brazilian cents across repeated blur',async t=>{
   const a=await app(t),field=a.$('sobras-cofre-input');field.value='1.234,56';

@@ -8,7 +8,7 @@ const { createServer } = require("../server/index.cjs"),
   V = require("../assets/js/vault-crypto.js"),
   C = require("../server/identity-crypto.cjs");
 const password = "V7!pR9#mK4$zL8";
-async function fixture(t, options = {}, upstream) {
+async function fixture(t, options = {}, upstream, services = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mlg-identity-")),
     server = createServer(
       {
@@ -19,9 +19,11 @@ async function fixture(t, options = {}, upstream) {
         SECURITY_LOG_ENABLED: "false",
         ...options,
       },
-      upstream || (async () => {
-        throw Error("Paid network calls forbidden in tests");
-      }),
+      upstream ||
+        (async () => {
+          throw Error("Paid network calls forbidden in tests");
+        }),
+      services,
     );
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   t.after(async () => {
@@ -52,7 +54,10 @@ async function fixture(t, options = {}, upstream) {
       headers: res.headers,
     };
   }
-  async function register(email = "a@example.test", accountPassword = password) {
+  async function register(
+    email = "a@example.test",
+    accountPassword = password,
+  ) {
     const id = crypto.randomUUID(),
       keys = await V.create(id);
     const result = await call("auth/register", {
@@ -414,7 +419,13 @@ test("owner bootstrap reserves email and accepts medium password while requiring
   };
   assert.equal((await call("auth/register", payload)).status, 403);
   assert.equal(
-    (await call("auth/register", { ...payload, adminClaim: claim, password: "weak" })).status,
+    (
+      await call("auth/register", {
+        ...payload,
+        adminClaim: claim,
+        password: "weak",
+      })
+    ).status,
     400,
   );
   const signed = await call("auth/register", {
@@ -491,27 +502,432 @@ test("builder rejects truncated responses and constrains AI search to the suppli
   assert.deepEqual(result.ids, ["notas"]);
 });
 
-
-test("financial AI requires a database session and shares the existing site quota",async t=>{let calls=0;const {call,register}=await fixture(t,{AI_PUBLIC_ENABLED:'true',GEMINI_API_KEY:'test-only',AI_DAILY_REQUEST_LIMIT:'1',AI_MONTHLY_REQUEST_LIMIT:'1'},async()=>{calls++;return{ok:true,json:async()=>({candidates:[{content:{parts:[{text:JSON.stringify({type:'despesas',name:'mercado',amount:12,date:'2026-11-01',installments:1,amountMode:'total'})}]}}]})};});const command={text:'gastei 12 no mercado',referenceDate:'2026-11-30'};assert.equal((await call('command',command)).status,401);assert.equal((await call('session',{})).status,401);assert.equal(calls,0);const a=await register();assert.equal((await call('command',command,a.cookie)).status,200);assert.equal((await call('command',command,a.cookie)).status,429);assert.equal(calls,1);});
-
-
-test('medium passwords work in register, sign-in, password change and recovery',async t=>{
- const {call,register}=await fixture(t),medium='V7!pR9#m',a=await register('medium@example.test',medium);
- assert.equal((await call('auth/login',{email:a.email,password:medium})).status,200);
- const changed=await call('auth/password',{currentPassword:medium,password:'K8!mT5&r'},a.cookie);
- assert.equal(changed.status,200);
- assert.equal((await call('auth/login',{email:a.email,password:'K8!mT5&r'})).status,200);
- assert.equal((await call('auth/recover',{email:a.email,recoveryProof:a.keys.recoveryProof,password:'N5!rY8&q'})).status,200);
+test("financial AI requires a database session and shares the existing site quota", async (t) => {
+  let calls = 0;
+  const { call, register } = await fixture(
+    t,
+    {
+      AI_PUBLIC_ENABLED: "true",
+      GEMINI_API_KEY: "test-only",
+      AI_DAILY_REQUEST_LIMIT: "1",
+      AI_MONTHLY_REQUEST_LIMIT: "1",
+    },
+    async () => {
+      calls++;
+      return {
+        ok: true,
+        json: async () => ({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      type: "despesas",
+                      name: "mercado",
+                      amount: 12,
+                      date: "2026-11-01",
+                      installments: 1,
+                      amountMode: "total",
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      };
+    },
+  );
+  const command = { text: "gastei 12 no mercado", referenceDate: "2026-11-30" };
+  assert.equal((await call("command", command)).status, 401);
+  assert.equal((await call("session", {})).status, 401);
+  assert.equal(calls, 0);
+  const a = await register();
+  assert.equal((await call("command", command, a.cookie)).status, 200);
+  assert.equal((await call("command", command, a.cookie)).status, 429);
+  assert.equal(calls, 1);
 });
 
-test('Authenticator QR PNG decodes to a valid otpauth enrollment and activates TOTP',async t=>{
- const {call,register}=await fixture(t),a=await register(),setup=await call('auth/mfa/setup',{password},a.cookie);
- assert.equal(setup.status,200);
- const {PNG}=require('pngjs'),decode=require('jsqr'),png=PNG.sync.read(Buffer.from(setup.data.qr.split(',')[1],'base64'));
- const qr=decode(new Uint8ClampedArray(png.data),png.width,png.height);assert.ok(qr);
- const uri=new URL(qr.data);assert.equal(uri.protocol,'otpauth:');assert.equal(uri.hostname,'totp');
- assert.equal(decodeURIComponent(uri.pathname),'/MLG:'+a.email);
- assert.equal(uri.searchParams.get('secret'),setup.data.secret);assert.equal(uri.searchParams.get('issuer'),'MLG');assert.equal(uri.searchParams.get('period'),'30');
- assert.equal((await call('auth/mfa/confirm',{code:C.totp(uri.searchParams.get('secret'))},a.cookie)).status,200);
- assert.equal((await call('auth/login',{email:a.email,password})).data.mfaRequired,true);
+test("medium passwords work in register, sign-in, password change and recovery", async (t) => {
+  const { call, register } = await fixture(t),
+    medium = "V7!pR9#m",
+    a = await register("medium@example.test", medium);
+  assert.equal(
+    (await call("auth/login", { email: a.email, password: medium })).status,
+    200,
+  );
+  const changed = await call(
+    "auth/password",
+    { currentPassword: medium, password: "K8!mT5&r" },
+    a.cookie,
+  );
+  assert.equal(changed.status, 200);
+  assert.equal(
+    (await call("auth/login", { email: a.email, password: "K8!mT5&r" })).status,
+    200,
+  );
+  assert.equal(
+    (
+      await call("auth/recover", {
+        email: a.email,
+        recoveryProof: a.keys.recoveryProof,
+        password: "N5!rY8&q",
+      })
+    ).status,
+    200,
+  );
+});
+
+test("Authenticator QR PNG decodes to a valid otpauth enrollment and activates TOTP", async (t) => {
+  const { call, register } = await fixture(t),
+    a = await register(),
+    setup = await call("auth/mfa/setup", { password }, a.cookie);
+  assert.equal(setup.status, 200);
+  const { PNG } = require("pngjs"),
+    decode = require("jsqr"),
+    png = PNG.sync.read(Buffer.from(setup.data.qr.split(",")[1], "base64"));
+  const qr = decode(new Uint8ClampedArray(png.data), png.width, png.height);
+  assert.ok(qr);
+  const uri = new URL(qr.data);
+  assert.equal(uri.protocol, "otpauth:");
+  assert.equal(uri.hostname, "totp");
+  assert.equal(decodeURIComponent(uri.pathname), "/MLG:" + a.email);
+  assert.equal(uri.searchParams.get("secret"), setup.data.secret);
+  assert.equal(uri.searchParams.get("issuer"), "MLG");
+  assert.equal(uri.searchParams.get("period"), "30");
+  assert.equal(
+    (
+      await call(
+        "auth/mfa/confirm",
+        { code: C.totp(uri.searchParams.get("secret")) },
+        a.cookie,
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    (await call("auth/login", { email: a.email, password })).data.mfaRequired,
+    true,
+  );
+});
+
+test("assisted recovery verifies email, rejects expired/replayed tokens and revokes sessions without changing vault", async (t) => {
+  const messages = [],
+    { server, call, register } = await fixture(t, {}, undefined, {
+      mailSend: async (m) => messages.push(m),
+    }),
+    a = await register(),
+    b = await register("other@example.test"),
+    db = server.identity.store.db;
+  assert.equal((await call("auth/device-key")).status, 401);
+  assert.equal(
+    (
+      await call(
+        "auth/recovery-enroll",
+        {
+          password,
+          privateKey: await V.exportPrivate(b.keys.privateKey),
+          consent: true,
+        },
+        a.cookie,
+      )
+    ).status,
+    400,
+  );
+  assert.equal(
+    (
+      await call(
+        "auth/recovery-enroll",
+        {
+          password,
+          privateKey: await V.exportPrivate(a.keys.privateKey),
+          consent: true,
+        },
+        a.cookie,
+      )
+    ).status,
+    200,
+  );
+  const encrypted = await V.encrypt(
+    a.keys.publicKey,
+    { note: "Keep my data" },
+    a.id,
+  );
+  await call("vault", { revision: 0, envelope: encrypted }, a.cookie);
+  assert.equal(
+    (await call("auth/reset-request", { email: a.email })).status,
+    200,
+  );
+  assert.equal(messages.length, 0);
+  await call("auth/email-send", {}, a.cookie);
+  const verification = messages.at(-1).text.match(/verify-email=([^\s]+)/)[1];
+  assert.equal(
+    (await call("auth/email-confirm", { token: verification })).status,
+    200,
+  );
+  assert.equal(
+    (await call("auth/email-confirm", { token: verification })).status,
+    401,
+  );
+  const unknown = await call("auth/reset-request", {
+      email: "unknown@example.test",
+    }),
+    known = await call("auth/reset-request", { email: a.email });
+  assert.deepEqual(unknown.data, known.data);
+  const reset = messages.at(-1).text.match(/reset-password=([^\s]+)/)[1];
+  assert.equal(
+    (await call("auth/reset-confirm", { token: reset, password: "weak" }))
+      .status,
+    400,
+  );
+  const next = "Abcd!9xy";
+  assert.equal(
+    (await call("auth/reset-confirm", { token: reset, password: next })).status,
+    200,
+  );
+  assert.equal(
+    (await call("auth/reset-confirm", { token: reset, password: next })).status,
+    401,
+  );
+  assert.equal((await call("vault", undefined, a.cookie)).status, 401);
+  const login = await call("auth/login", { email: a.email, password: next });
+  assert.equal(login.status, 200);
+  const restored = await call("auth/device-key", undefined, login.cookie);
+  assert.equal(restored.status, 200);
+  assert.deepEqual(
+    await V.decrypt(
+      await V.importPrivate(restored.data.privateKey),
+      encrypted,
+      a.id,
+    ),
+    { note: "Keep my data" },
+  );
+  assert.equal(
+    (await call("auth/device-key", undefined, b.cookie)).status,
+    404,
+  );
+  const raw = db
+    .prepare("SELECT sealed_key FROM recovery_keys WHERE user_id=?")
+    .get(a.id).sealed_key;
+  assert.equal(raw.includes(restored.data.privateKey), false);
+  await call("auth/email-send", {}, login.cookie);
+  const expired = messages.at(-1).text.match(/verify-email=([^\s]+)/)[1];
+  db.prepare("UPDATE challenges SET expires=0 WHERE token_hash=?").run(
+    C.digest(expired),
+  );
+  assert.equal(
+    (await call("auth/email-confirm", { token: expired })).status,
+    401,
+  );
+});
+test("email reset retains MFA and mail settings require an authenticated administrator", async (t) => {
+  const messages = [],
+    { server, call, register } = await fixture(t, {}, undefined, {
+      mailSend: async (m) => messages.push(m),
+    }),
+    a = await register(),
+    db = server.identity.store.db;
+  await call(
+    "auth/recovery-enroll",
+    {
+      password,
+      privateKey: await V.exportPrivate(a.keys.privateKey),
+      consent: true,
+    },
+    a.cookie,
+  );
+  db.prepare("UPDATE recovery_keys SET verified_at=? WHERE user_id=?").run(
+    Date.now(),
+    a.id,
+  );
+  const setup = await call("auth/mfa/setup", { password }, a.cookie);
+  await call("auth/mfa/confirm", { code: C.totp(setup.data.secret) }, a.cookie);
+  assert.equal(
+    (
+      await call(
+        "admin/mail",
+        { user: "owner@example.test", password: "testpasswordtest" },
+        a.cookie,
+      )
+    ).status,
+    403,
+  );
+  await call("auth/reset-request", { email: a.email });
+  const reset = messages.at(-1).text.match(/reset-password=([^\s]+)/)[1];
+  assert.equal(
+    (
+      await call("auth/reset-confirm", {
+        token: reset,
+        password: "Abcd!9xy",
+        code: "invalid",
+      })
+    ).status,
+    401,
+  );
+  // A fresh time step is required; avoid sleeping in a test.
+  db.prepare("UPDATE users SET totp_step=-1 WHERE id=?").run(a.id);
+  assert.equal(
+    (
+      await call("auth/reset-confirm", {
+        token: reset,
+        password: "Abcd!9xy",
+        code: C.totp(setup.data.secret),
+      })
+    ).status,
+    200,
+  );
+  assert.ok(
+    db.prepare("SELECT totp_secret FROM users WHERE id=?").get(a.id)
+      .totp_secret,
+  );
+  const login = await call("auth/login", {
+    email: a.email,
+    password: "Abcd!9xy",
+  });
+  assert.equal(login.data.mfaRequired, true);
+  assert.equal(
+    (await call("auth/device-key", undefined, login.cookie)).status,
+    401,
+  );
+});
+test("Gemini and Grok builders route keys only to fixed endpoints and reject truncated output", async () => {
+  const B = require("../server/builder.cjs");
+  for (const provider of ["gemini", "grok"]) {
+    let target, request;
+    const result = await B.build(
+      {
+        provider,
+        apiKey: "test-key-not-a-real-key-12345",
+        prompt: "Create a counter",
+        consent: true,
+      },
+      async (url, options) => {
+        target = url;
+        request = options;
+        return {
+          ok: true,
+          json: async () =>
+            provider === "gemini"
+              ? {
+                  candidates: [
+                    {
+                      finishReason: "STOP",
+                      content: { parts: [{ text: "<h1>Counter</h1>" }] },
+                    },
+                  ],
+                }
+              : {
+                  output: [
+                    {
+                      content: [
+                        { type: "output_text", text: "<h1>Counter</h1>" },
+                      ],
+                    },
+                  ],
+                },
+        };
+      },
+    );
+    assert.equal(result.code, "<h1>Counter</h1>");
+    assert.equal(
+      new URL(target).hostname,
+      provider === "gemini" ? "generativelanguage.googleapis.com" : "api.x.ai",
+    );
+    assert.equal(target.includes("test-key"), false);
+    assert.equal(
+      JSON.parse(request.body)[
+        provider === "gemini" ? "generationConfig" : "max_output_tokens"
+      ] !== undefined,
+      true,
+    );
+  }
+  await assert.rejects(
+    () =>
+      B.build({
+        provider: "gemini",
+        model: "../../evil",
+        apiKey: "test-key-not-a-real-key-12345",
+        prompt: "x",
+        consent: true,
+      }),
+    /modelo/,
+  );
+  await assert.rejects(
+    () =>
+      B.build(
+        {
+          provider: "gemini",
+          apiKey: "test-key-not-a-real-key-12345",
+          prompt: "x",
+          consent: true,
+        },
+        async () => ({
+          ok: true,
+          json: async () => ({ candidates: [{ finishReason: "MAX_TOKENS" }] }),
+        }),
+      ),
+    /limite/,
+  );
+});
+
+test("expired reset and SMTP failures preserve login and do not reveal membership", async (t) => {
+  const messages = [];
+  let offline = false;
+  const { call, server, register } = await fixture(t, {}, undefined, {
+    mailSend: async (m) => {
+      if (offline) throw Error("simulated");
+      messages.push(m);
+    },
+  });
+  const a = await register();
+  const enroll = {
+    consent: true,
+    password,
+    privateKey: await V.exportPrivate(a.keys.privateKey),
+  };
+  assert.equal(
+    (await call("auth/recovery-enroll", enroll, a.cookie)).status,
+    200,
+  );
+  await call("auth/email-send", {}, a.cookie);
+  const verify = messages.at(-1).text.match(/verify-email=(\S+)/)[1];
+  assert.equal(
+    (await call("auth/email-confirm", { token: verify })).status,
+    200,
+  );
+  await call("auth/reset-request", { email: a.email });
+  const token = messages.at(-1).text.match(/reset-password=(\S+)/)[1];
+  const db = server.identity.store.db;
+  db.prepare("UPDATE challenges SET expires=0 WHERE token_hash=?").run(
+    C.digest(token),
+  );
+  assert.equal(
+    (await call("auth/reset-confirm", { token, password: "Good!17a" })).status,
+    401,
+  );
+  offline = true;
+  const unknown = await call("auth/reset-request", {
+      email: "unregistered@example.test",
+    }),
+    known = await call("auth/reset-request", { email: a.email });
+  assert.equal(known.status, 200);
+  assert.deepEqual(unknown.data, known.data);
+  assert.equal(
+    (await call("auth/login", { email: a.email, password })).status,
+    200,
+  );
+  assert.equal(
+    db
+      .prepare(
+        "SELECT count(*) AS n FROM challenges WHERE kind='email-reset' AND expires>?",
+      )
+      .get(Date.now()).n,
+    0,
+  );
+  await call("auth/reset-request", { email: a.email });
+  assert.equal(
+    (await call("auth/reset-request", { email: a.email })).status,
+    429,
+  );
 });

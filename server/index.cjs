@@ -46,8 +46,8 @@ function authorized(req) {
   if (!session || session.expires <= Date.now()) {if(token)sessions.delete(token);return false;}
   return true;
 }
-function createServer(env = process.env, upstreamFetch = fetch) {
-  const identity=env.MLG_ACCOUNTS_ENABLED==='true'?require('./identity.cjs').createIdentity(env,{body,json,upstreamFetch}):null;
+function createServer(env = process.env, upstreamFetch = fetch, services = {}) {
+  const identity=env.MLG_ACCOUNTS_ENABLED==='true'?require('./identity.cjs').createIdentity(env,{body,json,upstreamFetch,mailSend:services.mailSend}):null;
   const origin = env.PUBLIC_ORIGIN || `http://127.0.0.1:${env.PORT || 3000}`;
   const isSecure = origin.startsWith('https://');
   const publicAI=env.AI_PUBLIC_ENABLED==='true';
@@ -132,7 +132,7 @@ function createServer(env = process.env, upstreamFetch = fetch) {
     let pathname;
     try {pathname = decodeURIComponent(url.pathname);} catch {return json(res,400,{error:'Caminho inválido.'});}
     if (pathname.endsWith('/')) pathname += 'index.html';
-    const allowed = /^\/(?:index\.html|(?:financeiro|access|profile|graphs|admin)\/(?:index|financeiro)\.html|assets\/(?:css|js)\/[a-z0-9-]+\.(?:css|js)|assets\/icons\/finance\.svg|assets\/vendor\/(?:xlsx\.full|exceljs|lucide|cropper|chart|jspdf|jspdf-autotable)\.min\.js|assets\/logo\.png)$/;
+    const allowed = /^\/(?:index\.html|(?:financeiro|access|profile|graphs|admin|apps)\/(?:index|financeiro)\.html|assets\/(?:css|js)\/[a-z0-9-]+\.(?:css|js)|assets\/icons\/finance\.svg|assets\/vendor\/(?:xlsx\.full|exceljs|lucide|cropper|chart|jspdf|jspdf-autotable)\.min\.js|assets\/logo\.png)$/;
     if (!allowed.test(pathname)) return json(res,404,{error:'Arquivo não encontrado.'});
     try {
       const filename = path.join(root,pathname);
