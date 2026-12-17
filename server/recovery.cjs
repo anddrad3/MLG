@@ -95,6 +95,18 @@ function createRecovery(env, store, h) {
         expected = JSON.parse(user.public_key);
       if (pub.crv !== "P-256" || pub.x !== expected.x || pub.y !== expected.y)
         throw Error();
+      // Derive the point from the private scalar too, rather than trusting
+      // the optional public point supplied inside a PKCS#8 container.
+      const ecdh = crypto.createECDH("prime256v1");
+      ecdh.setPrivateKey(
+        Buffer.from(priv.export({ format: "jwk" }).d, "base64url"),
+      );
+      const point = ecdh.getPublicKey();
+      if (
+        point.subarray(1, 33).toString("base64url") !== expected.x ||
+        point.subarray(33).toString("base64url") !== expected.y
+      )
+        throw Error();
     } catch {
       fail(400, "A chave não pertence a esta conta.");
     }
@@ -180,10 +192,29 @@ function createRecovery(env, store, h) {
         .prepare("SELECT sealed_key FROM recovery_keys WHERE user_id=?")
         .get(user.id);
       if (!row)
-        fail(404, "Autorize este dispositivo com QR ou com seu kit antigo.");
+        fail(
+          409,
+          "Abra o MLG uma vez no navegador onde seus dados já abrem. Depois atualize esta página.",
+        );
       json(res, 200, {
+        accountId:user.id,
         privateKey: C.unseal(key, row.sealed_key, "recovery:" + user.id),
       });
+      return true;
+    }
+    if (route === "/api/auth/sync-device" && post) {
+      const p = await body(req, 8192);
+      const user = requireUser(req);
+      if (user.totp_secret && !user.mfa_at)
+        fail(403, "Confirme o Authenticator.");
+      if (!store.rate("device-sync:" + user.id, 5, 900000))
+        fail(429, "Tente novamente mais tarde.");
+      // Upgrade only the signed-in account, only once, with proof of possession.
+      if (!status(user).assisted) {
+        enroll(user, p.privateKey);
+        store.event(user.id, "account.device-synced");
+      }
+      json(res, 200, status(user));
       return true;
     }
     if (route === "/api/auth/recovery-enroll" && post) {

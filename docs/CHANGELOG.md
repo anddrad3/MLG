@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 2.1.5 · 17/12/2026
+
+- [Acesso entre dispositivos](AUTH.md#dispositivos) com senha e MFA quando ativado. Cadastro e login deixam de oferecer kits. A conta anterior sincroniza a chave ao abrir no navegador original.
+- [Backup portátil](AUTH.md#backup-portátil) opcional no perfil com restauração em outra conta. Arquivos não redefinem senha ou Authenticator.
+- Cadastro com primeiro envelope na mesma transação. Proteção adicional contra gravações de abas com outra conta ativa.
+
 ## 2.1.4 · 17/12/2026
 
 - [Início e Financeiro](UI.md) recuperam o balde, separam o retorno da calculadora e preservam o papel de parede no escuro. O seletor de emoji carrega em lotes.

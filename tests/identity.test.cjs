@@ -66,8 +66,8 @@ async function fixture(t, options = {}, upstream, services = {}) {
       name: "Teste",
       password: accountPassword,
       publicKey: keys.publicKey,
-      wrappedKey: keys.wrapped,
-      recoveryProof: keys.recoveryProof,
+      assistedKey: await V.exportPrivate(keys.privateKey),
+      assistedConsent: true,
     });
     assert.equal(result.status, 201, JSON.stringify(result.data));
     return { ...result, id, keys, email };
@@ -164,38 +164,121 @@ test("SQLite ownership blocks IDOR, mass assignment, SQL injection and revision 
     403,
   );
 });
-test("recovery resets password and revokes previous sessions without losing encrypted data", async (t) => {
+test("file credentials cannot reset passwords or disable MFA, and new registrations require a protected key", async (t) => {
   const { call, register } = await fixture(t),
-    a = await register(),
-    packet = await V.encrypt(a.keys.publicKey, { note: "privado" }, a.id);
-  await call("vault", { envelope: packet, revision: 0 }, a.cookie);
-  const wrong = await call("auth/recover", {
-    email: a.email,
-    recoveryProof: "bad",
-    password,
-  });
-  assert.equal(wrong.status, 401);
-  const recovered = await call("auth/recover", {
+    a = await register();
+  const request = {
     email: a.email,
     recoveryProof: a.keys.recoveryProof,
     password: "L9%qR7!sT4#vM2",
-  });
-  assert.equal(recovered.status, 200);
-  assert.equal((await call("vault", undefined, a.cookie)).status, 401);
-  const remote = await call("vault", undefined, recovered.cookie);
-  assert.equal(remote.data.revision, 1);
-  assert.deepEqual(
-    await V.decrypt(
-      await V.unwrap(recovered.data.user.wrappedKey, a.keys.recovery, a.id),
-      remote.data.envelope,
-      a.id,
-    ),
-    { note: "privado" },
-  );
+  };
+  assert.equal((await call("auth/recover", request)).status, 410);
   assert.equal(
     (await call("auth/login", { email: a.email, password })).status,
+    200,
+  );
+  const other = {
+    email: "new@example.test",
+    id: crypto.randomUUID(),
+    name: "Example",
+    publicKey: a.keys.publicKey,
+    password,
+  };
+  assert.equal((await call("auth/register", other)).status, 400);
+  assert.equal(
+    (
+      await call("auth/register", {
+        ...other,
+        assistedConsent: true,
+        assistedKey: await V.exportPrivate((await V.generatePair()).privateKey),
+      })
+    ).status,
+    400,
+  );
+});
+test("registration commits data and protected key together, stale tabs cannot write to a different account", async (t) => {
+  const { call, register } = await fixture(t);
+  const id = crypto.randomUUID(),
+    pair = await V.generatePair();
+  const initialEnvelope = await V.encrypt(
+    pair.publicKey,
+    { profile: { name: "Teste" }, storage: {} },
+    id,
+  );
+  const signup = await call("auth/register", {
+    email: "initial@example.test",
+    id,
+    password,
+    name: "Teste",
+    publicKey: pair.publicKey,
+    assistedKey: await V.exportPrivate(pair.privateKey),
+    assistedConsent: true,
+    initialEnvelope,
+  });
+  assert.equal(signup.status, 201);
+  assert.equal(signup.data.user.recovery.assisted, true);
+  const initial = (await call("vault", undefined, signup.cookie)).data;
+  assert.equal(initial.revision, 1);
+  assert.deepEqual(await V.decrypt(pair.privateKey, initial.envelope, id), {
+    profile: { name: "Teste" }, storage: {},
+  });
+  const b = await register();
+  assert.equal(
+    (
+      await call(
+        "vault",
+        { accountId: id, revision: 0, envelope: initialEnvelope },
+        b.cookie,
+      )
+    ).status,
+    403,
+  );
+  assert.equal((await call("vault", undefined, b.cookie)).data.revision, 0);
+});
+test("legacy key synchronization requires an active session, matching key, MFA, and cannot overwrite another account", async (t) => {
+  const { server, call, register } = await fixture(t),
+    a = await register(),
+    b = await register("b@example.test");
+  const db = server.identity.store.db;
+  db.prepare("DELETE FROM recovery_keys WHERE user_id=?").run(a.id);
+  const payload = {
+    privateKey: await V.exportPrivate(a.keys.privateKey),
+    userId: b.id,
+  };
+  const sync = (cookie, data = payload) =>
+    call("auth/sync-device", data, cookie);
+  assert.equal((await sync("")).status, 401);
+  assert.equal(
+    (
+      await sync(a.cookie, {
+        privateKey: await V.exportPrivate(b.keys.privateKey),
+      })
+    ).status,
+    400,
+  );
+  db.prepare("UPDATE users SET totp_secret='configured' WHERE id=?").run(a.id);
+  assert.equal((await sync(a.cookie)).status, 403);
+  db.prepare("UPDATE sessions SET mfa_at=? WHERE user_id=?").run(
+    Date.now(),
+    a.id,
+  );
+  assert.equal((await sync(a.cookie)).status, 200);
+  assert.equal(
+    (await call("auth/device-key", undefined, a.cookie)).data.privateKey,
+    payload.privateKey,
+  );
+  assert.equal(
+    (await call("auth/device-key", undefined, b.cookie)).data.privateKey,
+    await V.exportPrivate(b.keys.privateKey),
+  );
+  db.prepare("UPDATE sessions SET expires=0 WHERE user_id=?").run(a.id);
+  assert.equal((await sync(a.cookie)).status, 401);
+  assert.equal(
+    (await call("auth/device-key", undefined, a.cookie)).status,
     401,
   );
+  await call("auth/logout", {}, b.cookie);
+  assert.equal((await sync(b.cookie)).status, 401);
 });
 test("admin requires role plus recent MFA, TOTP login cannot replay a code", async (t) => {
   const { call, register, server } = await fixture(t),
@@ -414,8 +497,8 @@ test("owner bootstrap reserves email and accepts medium password while requiring
     name: "Owner",
     password,
     publicKey: keys.publicKey,
-    wrappedKey: keys.wrapped,
-    recoveryProof: keys.recoveryProof,
+    assistedKey: await V.exportPrivate(keys.privateKey),
+    assistedConsent: true,
   };
   assert.equal((await call("auth/register", payload)).status, 403);
   assert.equal(
@@ -549,7 +632,7 @@ test("financial AI requires a database session and shares the existing site quot
   assert.equal(calls, 1);
 });
 
-test("medium passwords work in register, sign-in, password change and recovery", async (t) => {
+test("medium passwords work in register, sign-in and password change", async (t) => {
   const { call, register } = await fixture(t),
     medium = "V7!pR9#m",
     a = await register("medium@example.test", medium);
@@ -565,16 +648,6 @@ test("medium passwords work in register, sign-in, password change and recovery",
   assert.equal(changed.status, 200);
   assert.equal(
     (await call("auth/login", { email: a.email, password: "K8!mT5&r" })).status,
-    200,
-  );
-  assert.equal(
-    (
-      await call("auth/recover", {
-        email: a.email,
-        recoveryProof: a.keys.recoveryProof,
-        password: "N5!rY8&q",
-      })
-    ).status,
     200,
   );
 });
@@ -703,10 +776,9 @@ test("assisted recovery verifies email, rejects expired/replayed tokens and revo
     ),
     { note: "Keep my data" },
   );
-  assert.equal(
-    (await call("auth/device-key", undefined, b.cookie)).status,
-    404,
-  );
+  const otherKey = await call("auth/device-key", undefined, b.cookie);
+  assert.equal(otherKey.status, 200);
+  assert.notEqual(otherKey.data.privateKey, restored.data.privateKey);
   const raw = db
     .prepare("SELECT sealed_key FROM recovery_keys WHERE user_id=?")
     .get(a.id).sealed_key;

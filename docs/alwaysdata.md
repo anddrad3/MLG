@@ -36,7 +36,7 @@ Com contas habilitadas, `AI_PUBLIC_ENABLED` não autoriza visitantes anônimos:
 `/api/command` e `/api/session` exigem sessão autenticada no SQLite. A chave
 extra `AI_ACCESS_TOKEN` não é pedida na interface.
 
-Reinicie somente o site MLG. Verifique `/api/config` (versão 2.1.4 e
+Reinicie somente o site MLG. Verifique `/api/config` (versão 2.1.5 e
 accountsEnabled=true), home/financeiro/admin e negativa de acesso anônimo ao
 vault/admin. `.env`, `.git`, `data/identity.sqlite` e backend devem retornar 404.
 
@@ -74,4 +74,4 @@ Referências: [Node.js no alwaysdata](https://help.alwaysdata.com/en/docs/web-ho
 
 ## Recuperação assistida no 2.1
 
-A inicialização cria a tabela recovery_keys se necessário. Não há conversão automática das contas antigas. Siga [Contas e recuperação](AUTH.md) para configurar o remetente e verificar a entrega. Uma atualização do código preserva a configuração no SQLite. Sem a credencial, a aplicação mantém login, MFA e o kit opcional disponíveis.
+A inicialização cria a tabela recovery_keys se necessário. A primeira abertura no navegador original sincroniza a chave protegida de cada conta anterior. Siga [Contas e recuperação](AUTH.md) para configurar o remetente e verificar a entrega. Uma atualização do código preserva a configuração no SQLite. Sem a credencial, a aplicação mantém login, MFA, sincronização e backup cifrado disponíveis.

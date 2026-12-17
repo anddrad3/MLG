@@ -1,8 +1,9 @@
-/* Account transport and encrypted vault. Recovery secrets and private keys never reach the API in plaintext. */
+/* The server seals each account key at rest. Transfer only over authenticated HTTPS. */
 (() => {
   const V = window.MLGVaultCrypto,
     REG = "mlg.accounts.v2";
-  let enabled = true,
+  let legacyServer = false,
+    enabled = true,
     user = null,
     privateKey = null,
     revision = 0,
@@ -14,6 +15,8 @@
     conflict = false,
     hydrating = false;
   const api = async (path, payload) => {
+    if (path === "vault" && payload && user)
+      payload = { ...payload, accountId: user.id };
     const response = await fetch("/api/" + path, {
       method: payload === undefined ? "GET" : "POST",
       credentials: "same-origin",
@@ -158,7 +161,7 @@
         : fallback;
       if (!data?.profile)
         throw Error(
-          "Este dispositivo precisa do kit de recuperação para abrir seus dados.",
+          "A conta ainda não terminou de salvar os dados. Tente novamente em instantes.",
         );
       conflict = dirty = unsaved = false;
       const p = {
@@ -259,6 +262,164 @@
     if (dirty || unsaved) await save();
     while (saving) await new Promise((resolve) => setTimeout(resolve, 25));
   }
+  function portableData(data) {
+    const profile = {},
+      storage = {};
+    for (const key of [
+      "photo",
+      "name",
+      "bio",
+      "presence",
+      "message",
+      "emoji",
+    ]) {
+      if (typeof data.profile?.[key] === "string")
+        profile[key] = data.profile[key];
+    }
+    for (const key of MLGStorage.allowedKeys) {
+      if (key !== "mlg.aiKeys" && typeof data.storage?.[key] === "string")
+        storage[key] = data.storage[key];
+    }
+    return { profile, storage, exportedAt: new Date().toISOString() };
+  }
+  function restoredData(data, destination) {
+    if (
+      !data?.profile ||
+      !data?.storage ||
+      typeof data.storage !== "object" ||
+      Array.isArray(data.storage)
+    )
+      throw Error("Conteúdo do backup inválido.");
+    const { profile, storage } = portableData(data);
+    if (
+      profile.photo &&
+      !/^data:image\/(jpeg|webp|png|gif);base64,[a-z0-9+/]+=*$/i.test(
+        profile.photo,
+      )
+    )
+      throw Error("Foto inválida no backup.");
+    if (profile.name) profile.name = profile.name.trim().slice(0, 60);
+    if (profile.bio) profile.bio = profile.bio.slice(0, 240);
+    if (profile.message) profile.message = profile.message.slice(0, 120);
+    if (profile.emoji) profile.emoji = MLGProfile.normalizeEmoji(profile.emoji);
+    if (!Object.hasOwn(MLGProfile.statuses, profile.presence))
+      delete profile.presence;
+    for (const key of [
+      "financialControlState",
+      "mlg.appColors",
+      "mlg.wallpaper",
+      "mlg.integrations",
+      "mlg.customApps",
+      "homeApps",
+      "trashApps",
+      "mlg.mobileOrder",
+    ]) {
+      if (!Object.hasOwn(storage, key)) continue;
+      const value = JSON.parse(storage[key]);
+      const list = [
+        "mlg.integrations",
+        "mlg.customApps",
+        "homeApps",
+        "trashApps",
+        "mlg.mobileOrder",
+      ].includes(key);
+      if (!value || typeof value !== "object" || Array.isArray(value) !== list)
+        throw Error("Formato de dados incompatível.");
+      if (key === "mlg.customApps")
+        storage[key] = JSON.stringify(
+          value.map((app) => ({ ...app, grants: [] })),
+        );
+    }
+    // Never move secrets or grant an imported app access to existing tokens.
+    if (destination.storage["mlg.aiKeys"]) {
+      const keys = JSON.parse(destination.storage["mlg.aiKeys"]);
+      if (
+        destination.storage["mlg.integrations"] !== storage["mlg.integrations"]
+      )
+        delete keys.integrationTokens;
+      storage["mlg.aiKeys"] = JSON.stringify(keys);
+    }
+    return { profile: { ...destination.profile, ...profile }, storage };
+  }
+  function backupDialog(restore = false, source = null) {
+    const account = user.id;
+    const d = modal(restore ? "Restaurar meus dados" : "Backup opcional");
+    const body = d.querySelector("[data-body]"),
+      form = d.querySelector("form");
+    body.innerHTML =
+      (restore
+        ? '<p>Use apenas um arquivo que você criou. A restauração substitui as finanças, notas, apps e preferências desta conta. Suas credenciais de acesso são mantidas. Reconecte as integrações e revise as permissões dos apps.</p><label>Backup do MLG<input name="file" type="file" accept=".json,application/json" required></label>'
+        : "<p>O MLG já salva seus dados na conta. Este arquivo permite restaurar seus dados em outra conta, mesmo depois de excluir a original. Ele não inclui credenciais de acesso, chaves de IA ou tokens de integração.</p><p>Guarde a senha do arquivo. Sem ela, não será possível abrir a cópia.</p>") +
+      '<label>Senha do arquivo<input type="password" autocomplete="off" name="filePassword" minlength="10" maxlength="128" required placeholder="Pelo menos 10 caracteres"></label>' +
+      (restore
+        ? '<label>Digite RESTAURAR para substituir os dados<input name="confirm" required autocomplete="off"></label><button class="mlg-primary">Restaurar dados</button>'
+        : '<label>Repita a senha do arquivo<input name="confirm" type="password" autocomplete="off" maxlength="128" required></label><button class="mlg-primary">Baixar backup cifrado</button>');
+    eyes(body);
+    const b = body.querySelector(".mlg-primary"),
+      msg = d.querySelector("[data-error]");
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      if (b.disabled) return;
+      b.disabled = true;
+      msg.textContent = "";
+      try {
+        const password = form.elements.filePassword.value,
+          confirm = form.elements.confirm.value;
+        if (account !== user?.id || MLGStorage.activeId !== account)
+          throw Error("Entre novamente.");
+        if (!restore) {
+          if (password !== confirm)
+            throw Error("As senhas do arquivo são diferentes.");
+          const packet = await V.sealBackup(
+            portableData(source || snapshot()),
+            password,
+          );
+          if (d.open)
+            download(
+              packet,
+              "MLG-backup-" + new Date().toISOString().slice(0, 10) + ".json",
+            );
+          d.close();
+          return;
+        }
+        if (confirm !== "RESTAURAR")
+          throw Error("Digite RESTAURAR para confirmar.");
+        const file = form.elements.file.files[0];
+        if (!file || file.size > 7.1e6)
+          throw Error("Escolha um arquivo do MLG de até 7 MB.");
+        const recovered = await V.openBackup(
+          JSON.parse(await file.text()),
+          password,
+        );
+        await flush();
+        const current = snapshot(),
+          next = restoredData(recovered, current),
+          expected = revision;
+        const envelope = await V.encrypt(user.publicKey, next, account);
+        if (
+          !d.open ||
+          account !== user?.id ||
+          expected !== revision ||
+          !sameData(current, snapshot())
+        )
+          throw Error("Os dados mudaram. Confira a conta e tente novamente.");
+        await archive({
+          revision: expected,
+          envelope: await V.encrypt(user.publicKey, current, account),
+        });
+        await api("vault", { revision: expected, envelope });
+        location.reload();
+      } catch (err) {
+        msg.textContent =
+          err instanceof SyntaxError
+            ? "Arquivo de backup inválido."
+            : err.message;
+      } finally {
+        b.disabled = false;
+      }
+    };
+    return d;
+  }
   async function resolveConflict() {
     const d = modal("Sincronização da conta"),
       body = d.querySelector("[data-body]"),
@@ -268,21 +429,19 @@
     const error = d.querySelector("[data-error]");
     body.querySelector("[data-info]").textContent = conflict
       ? "Outro aparelho alterou os dados. Escolha a versão que ficará na conta. A outra será guardada cifrada neste aparelho."
-      : "As alterações são salvas na sua conta. Cópias baixadas contêm dados pessoais legíveis, sem as chaves de IA.";
-    function exportData(data) {
-      const storage = { ...data.storage };
-      delete storage["mlg.aiKeys"];
-      download(
-        {
-          version: 2,
-          exportedAt: new Date().toISOString(),
-          profile: data.profile,
-          storage,
-        },
-        "MLG-dados.json",
-      );
+      : user.recovery?.assisted
+        ? "Sincronização ativa. Você pode entrar em outro dispositivo com seu e-mail e sua senha. O backup é opcional."
+        : "A sincronização entre dispositivos está pendente. Reabra o MLG neste navegador. Se necessário, abra Recuperação por e-mail no perfil.";
+    const backup = body.querySelector("[data-backup]");
+    backup.textContent = "Baixar backup cifrado";
+    backup.onclick = () => backupDialog();
+    if (!conflict) {
+      const restore = document.createElement("button");
+      restore.type = "button";
+      restore.textContent = "Restaurar backup";
+      restore.onclick = () => backupDialog(true);
+      body.append(restore);
     }
-    body.querySelector("[data-backup]").onclick = () => exportData(snapshot());
     try {
       const recovered = await deviceKey("recovered:" + account);
       if (recovered && account === user?.id) {
@@ -294,7 +453,8 @@
           new Date(recovered.at).toLocaleString("pt-BR");
         copy.onclick = async () => {
           try {
-            exportData(
+            backupDialog(
+              false,
               await V.decrypt(privateKey, recovered.envelope, account),
             );
           } catch {
@@ -439,24 +599,39 @@
   }
   const salt = () =>
     btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
-  async function finishLogin(result, recovery, fallback) {
-    user = result.user;
-    privateKey = await deviceKey(user.id);
-    if (!privateKey) {
-      if (!recovery && user.recovery?.assisted) {
-        const value = await api("auth/device-key");
-        privateKey = await V.importPrivate(value.privateKey);
-      }
-      if (!recovery && !privateKey)
-        throw Error(
-          "Conta autenticada. Abra seus dados com o kit de recuperação ou use o QR de um aparelho autorizado.",
-        );
-      if (!privateKey)
-        privateKey = await V.unwrap(user.wrappedKey, recovery, user.id);
-      await deviceKey(user.id, privateKey);
+  const syncHint =
+    "Abra o MLG uma vez no navegador onde seus dados já abrem e entre na sua conta. Depois atualize esta página. Não limpe os dados do navegador original.";
+  async function openAccount(account) {
+    user = account;
+    privateKey = null;
+    let key = await deviceKey(account.id);
+    if (!key) {
+      if (!account.recovery?.assisted) throw Error(syncHint);
+      const remote = await api("auth/device-key");
+      if (remote.accountId && remote.accountId !== account.id)
+        throw Error("A conta mudou. Reabra o MLG.");
+      key = await V.importPrivate(remote.privateKey);
+      await deviceKey(account.id, key);
     }
-    await hydrate(fallback);
-    location.reload();
+    privateKey = key;
+    try {
+      await hydrate();
+    } catch (err) {
+      privateKey = null;
+      throw err;
+    }
+    if (!account.recovery?.assisted) {
+      try {
+        account.recovery = await api("auth/sync-device", {
+          privateKey: await V.exportPrivate(key),
+        });
+      } catch {
+        emit(
+          "error",
+          "Sincronização entre dispositivos pendente. Reabra esta página para tentar novamente.",
+        );
+      }
+    }
   }
   function login(initial = "login") {
     const d = modal("Bem-vindo ao seu MLG."),
@@ -469,7 +644,6 @@
       pattern,
       confirmPattern,
       photo,
-      kit = null,
       pendingMfa = null,
       qrTimer = null,
       step = 1;
@@ -507,7 +681,7 @@
       signUp.setAttribute("aria-pressed", String(mode === "register"));
       if (mode === "register") {
         body.innerHTML =
-          '<div class="mlg-auth-heading"><h3>Crie sua conta</h3><p data-step>1 de 3 · Identidade</p></div><fieldset data-step-one><label>Nome<input name="name" minlength="2" maxlength="60" required autocomplete="name"></label><label>E-mail<input name="email" type="email" required autocomplete="email"></label><div data-photo></div></fieldset><fieldset data-step-two hidden disabled><label>Senha · média ou forte<input name="password" type="password" minlength="8" maxlength="128" required autocomplete="new-password"></label><label>Repita a senha<input name="confirm" type="password" required autocomplete="new-password"></label><div data-strength></div><button type="button" data-suggest>Sugerir senha</button></fieldset><fieldset data-step-three hidden disabled><p>Cadastre os dois. Ao abrir um app, escolha qual usar.</p><div class="mlg-two"><label>PIN · 4 dígitos<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required></label><label>Repita o PIN<input name="pinConfirm" type="password" inputmode="numeric" maxlength="4" required></label></div><div class="mlg-two"><div><small>Desenho · 4 ou mais pontos</small><div data-pattern></div></div><div><small>Repita o desenho</small><div data-confirm-pattern></div></div></div><label class="mlg-ack"><input type="checkbox" name="recoveryAck" required> Aceito a recuperação assistida: o servidor guarda uma chave protegida para recuperar meus dados após validar meu acesso.</label></fieldset><button class="mlg-primary" type="submit">Continuar →</button><button type="button" data-back>Já tenho conta</button>';
+          '<div class="mlg-auth-heading"><h3>Crie sua conta</h3><p data-step>1 de 3 · Identidade</p></div><fieldset data-step-one><label>Nome<input name="name" minlength="2" maxlength="60" required autocomplete="name"></label><label>E-mail<input name="email" type="email" required autocomplete="email"></label><div data-photo></div></fieldset><fieldset data-step-two hidden disabled><label>Senha · média ou forte<input name="password" type="password" minlength="8" maxlength="128" required autocomplete="new-password"></label><label>Repita a senha<input name="confirm" type="password" required autocomplete="new-password"></label><div data-strength></div><button type="button" data-suggest>Sugerir senha</button></fieldset><fieldset data-step-three hidden disabled><p>Cadastre os dois. Ao abrir um app, escolha qual usar.</p><div class="mlg-two"><label>PIN · 4 dígitos<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required></label><label>Repita o PIN<input name="pinConfirm" type="password" inputmode="numeric" maxlength="4" required></label></div><div class="mlg-two"><div><small>Desenho · 4 ou mais pontos</small><div data-pattern></div></div><div><small>Repita o desenho</small><div data-confirm-pattern></div></div></div><label class="mlg-ack"><input type="checkbox" name="recoveryAck" required> Autorizo o MLG a guardar uma chave protegida para sincronizar meus dados entre dispositivos e recuperá-los após validar meu acesso.</label></fieldset><button class="mlg-primary" type="submit">Continuar →</button><button type="button" data-back>Já tenho conta</button>';
         if (adminClaim) {
           form.elements.email.value = "mylifegraphs@gmail.com";
         }
@@ -577,7 +751,7 @@
             if (!f.recoveryAck.checked)
               throw Error("Confirme a recuperação assistida.");
             const id = crypto.randomUUID(),
-              keys = await V.create(id),
+              keys = legacyServer ? await V.create(id) : await V.generatePair(),
               pinSalt = salt(),
               patternSalt = salt(),
               p = {
@@ -604,8 +778,20 @@
               name: p.name,
               password: f.password.value,
               publicKey: keys.publicKey,
-              wrappedKey: keys.wrapped,
-              recoveryProof: keys.recoveryProof,
+              // During a rolling deploy, the previous server expects the old
+              // registration fields. Never expose credentials as downloads.
+              ...(legacyServer
+                ? {
+                    wrappedKey: keys.wrapped,
+                    recoveryProof: keys.recoveryProof,
+                  }
+                : {
+                    initialEnvelope: await V.encrypt(
+                      keys.publicKey,
+                      { profile: p, storage: {} },
+                      id,
+                    ),
+                  }),
               assistedKey: await V.exportPrivate(keys.privateKey),
               assistedConsent: true,
             });
@@ -616,24 +802,11 @@
             }
             privateKey = keys.privateKey;
             await deviceKey(id, privateKey);
-            kit = {
-              format: "MLG-RECOVERY-1",
-              accountId: id,
-              email: p.email,
-              secret: keys.recovery,
-              warning:
-                "Guarde offline. Quem tiver este arquivo pode recuperar sua conta e seus dados.",
-            };
-            // Legacy kit remains an optional extra; no automatic download.
             await hydrate({ profile: p, storage: {} });
             body.replaceChildren();
             const text = document.createElement("p");
             text.textContent =
-              "Conta criada. Confirme seu e-mail para ativar a recuperação de senha. Você também pode guardar um kit opcional.";
-            const again = document.createElement("button");
-            again.type = "button";
-            again.textContent = "Baixar kit opcional";
-            again.onclick = () => download(kit, "MLG-kit-de-recuperacao.json");
+              "Conta criada. Entre com e-mail e senha em qualquer dispositivo. Confirme seu e-mail para poder redefinir a senha.";
             const done = document.createElement("button");
             done.type = "button";
             done.className = "mlg-primary";
@@ -659,38 +832,10 @@
             if (!user.recovery?.mailConfigured) {
               verify.hidden = true;
               text.textContent =
-                "Conta criada. O envio de e-mails ainda não está disponível. Guarde o kit opcional ou ative a confirmação no perfil assim que o envio estiver disponível.";
+                "Conta criada. Entre com e-mail e senha em qualquer dispositivo. A redefinição de senha por e-mail ainda não está disponível.";
             }
-            body.append(text, verify, again, done);
+            body.append(text, verify, done);
             form.onsubmit = (e) => e.preventDefault();
-          } catch (e) {
-            error.textContent = e.message;
-          } finally {
-            b.disabled = false;
-          }
-        };
-      } else if (mode === "recover") {
-        body.innerHTML =
-          '<h3>Recuperar acesso</h3><p>Selecione o kit baixado no cadastro. A chave fica neste aparelho.</p><label>Kit de recuperação<input name="kit" type="file" accept="application/json,.json" required></label><label>Nova senha<input name="password" type="password" minlength="8" maxlength="128" required></label><label>Repita a senha<input name="confirm" type="password" required></label><div data-strength></div><button class="mlg-primary">Recuperar minha conta</button><button type="button" data-back>Voltar</button>';
-        strength(form.elements.password, body.querySelector("[data-strength]"));
-        body.querySelector("[data-back]").onclick = () => {
-          mode = "login";
-          render();
-        };
-        form.onsubmit = async (e) => {
-          e.preventDefault();
-          const b = body.querySelector("[type=submit],.mlg-primary");
-          b.disabled = true;
-          try {
-            const k = await readKit(form.elements.kit.files[0]);
-            if (form.elements.password.value !== form.elements.confirm.value)
-              throw Error("As senhas não coincidem.");
-            const result = await api("auth/recover", {
-              email: k.email,
-              recoveryProof: await V.recoveryProof(k.secret),
-              password: form.elements.password.value,
-            });
-            await finishLogin(result, k.secret);
           } catch (e) {
             error.textContent = e.message;
           } finally {
@@ -699,7 +844,7 @@
         };
       } else {
         body.innerHTML =
-          '<h3>Entre no seu espaço</h3><label>E-mail<input name="email" type="email" required autocomplete="username"></label><label>Senha<input name="password" type="password" required autocomplete="current-password" maxlength="128"></label><label data-mfa hidden>Authenticator<input name="mfa" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><details><summary>Primeiro acesso neste aparelho?</summary><p>Contas com recuperação assistida abrem os dados após o login. Você também pode usar seu kit ou autorizar este aparelho por QR.</p><input name="kit" type="file" accept="application/json,.json" aria-label="Kit de recuperação"></details><button class="mlg-primary" type="submit">Entrar</button><div class="mlg-two"><button type="button" data-register>Criar conta</button><button type="button" data-qr>Entrar com QR</button></div><button type="button" data-recover>Esqueci minha senha</button>';
+          '<h3>Entre no seu espaço</h3><label>E-mail<input name="email" type="email" required autocomplete="username"></label><label>Senha<input name="password" type="password" required autocomplete="current-password" maxlength="128"></label><label data-mfa hidden>Authenticator<input name="mfa" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><button class="mlg-primary" type="submit">Entrar</button><div class="mlg-two"><button type="button" data-register>Criar conta</button><button type="button" data-qr>Entrar com QR</button></div><button type="button" data-recover>Esqueci minha senha</button>';
         body.querySelector("[data-register]").onclick = () => {
           mode = "register";
           render();
@@ -732,10 +877,8 @@
               return;
             }
             pendingMfa = null;
-            const k = form.elements.kit.files[0]
-              ? await readKit(form.elements.kit.files[0])
-              : null;
-            await finishLogin(result, k?.secret);
+            await openAccount(result.user);
+            location.reload();
           } catch (e) {
             error.textContent = e.message;
           } finally {
@@ -747,19 +890,6 @@
     }
     render();
     return d;
-  }
-  async function readKit(file) {
-    if (!file || file.size > 8192)
-      throw Error("Selecione o kit de recuperação MLG.");
-    const k = JSON.parse(await file.text());
-    if (
-      k.format !== "MLG-RECOVERY-1" ||
-      typeof k.secret !== "string" ||
-      !/^[A-Za-z0-9+/]{43}=$/.test(k.secret) ||
-      typeof k.email !== "string"
-    )
-      throw Error("Kit inválido.");
-    return k;
   }
   async function qrLogin(parent, body, error) {
     const pair = await crypto.subtle.generateKey(
@@ -803,7 +933,7 @@
         user = answer.user;
         privateKey = await V.importPrivate(packet.privateKey);
         await deviceKey(user.id, privateKey);
-        await hydrate();
+        await openAccount(user);
         location.reload();
       } catch (e) {
         clearInterval(interval);
@@ -961,15 +1091,11 @@
       error = d.querySelector("[data-error]");
     body.innerHTML = token
       ? '<label>Nova senha<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label><label>Repita a senha<input name="confirm" type="password" required></label><div data-strength></div><label>Código do Authenticator, se ativado<input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><button class="mlg-primary">Salvar nova senha</button>'
-      : '<p>Enviaremos um link de uso único, válido por 15 minutos, ao seu e-mail confirmado.</p><label>E-mail<input name="email" type="email" autocomplete="email" required></label><button class="mlg-primary">Enviar link de recuperação</button><button type="button" data-legacy>Usar kit de recuperação</button>';
+      : '<p>Enviaremos um link de uso único, válido por 15 minutos, ao seu e-mail confirmado.</p><label>E-mail<input name="email" type="email" autocomplete="email" required></label><button class="mlg-primary">Enviar link de recuperação</button>';
     if (token) {
       eyes(body);
       strength(f.elements.password, body.querySelector("[data-strength]"));
-    } else
-      body.querySelector("[data-legacy]").onclick = () => {
-        d.close();
-        login("recover");
-      };
+    }
     let busy = false;
     f.onsubmit = async (e) => {
       e.preventDefault();
@@ -1072,19 +1198,11 @@
       const config = await fetch("/api/config", {
         signal: AbortSignal.timeout(5000),
       }).then((r) => r.json());
+      legacyServer = config.apiVersion === "2.1.4";
       enabled = config.accountsEnabled === true;
       if (!enabled) return;
       const result = await api("auth/session");
-      user = result.user;
-      if (user) {
-        privateKey = await deviceKey(user.id);
-        if (!privateKey && user.recovery?.assisted) {
-          const value = await api("auth/device-key");
-          privateKey = await V.importPrivate(value.privateKey);
-          await deviceKey(user.id, privateKey);
-        }
-        if (privateKey) await hydrate();
-      }
+      if (result.user) await openAccount(result.user);
     } catch (e) {
       emit("error", "Sincronização indisponível. " + e.message);
     }
@@ -1093,7 +1211,7 @@
     const d = modal("Excluir sua conta"),
       body = d.querySelector("[data-body]");
     body.innerHTML =
-      '<p>Esta ação apaga a conta do servidor, os dados cifrados e seus apps publicados. Baixe um backup antes.</p><label>Senha<input name="password" type="password" required></label><label>Authenticator, se ativado<input name="code" inputmode="numeric" maxlength="6"></label><label>Digite EXCLUIR CONTA<input name="confirm" required></label><button class="mlg-primary">Excluir definitivamente</button>';
+      '<p>Esta ação apaga a conta, os dados no servidor e seus apps publicados. Para levar os dados a outra conta, baixe antes um backup cifrado no perfil. O arquivo não recupera permissões administrativas nem publicações.</p><label>Senha<input name="password" type="password" required></label><label>Authenticator, se ativado<input name="code" inputmode="numeric" maxlength="6"></label><label>Digite EXCLUIR CONTA<input name="confirm" required></label><button class="mlg-primary">Excluir definitivamente</button>';
     eyes(body);
     d.querySelector("form").onsubmit = async (e) => {
       e.preventDefault();
@@ -1137,13 +1255,13 @@
     save,
     flush,
     resolveConflict,
+    backupDialog,
     schedule,
     eyes,
     recoverySettings,
     emailRecovery,
     strength,
     mfaSetup,
-    readKit,
     download,
     deleteAccount,
     async logout() {

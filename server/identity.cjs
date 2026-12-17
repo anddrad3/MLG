@@ -41,18 +41,6 @@ function publicKey(value) {
   }
   return { kty: "EC", crv: "P-256", x: value.x, y: value.y };
 }
-function wrappedKey(value) {
-  if (
-    !value ||
-    typeof value.iv !== "string" ||
-    typeof value.ciphertext !== "string" ||
-    value.iv.length !== 16 ||
-    value.ciphertext.length > 4096 ||
-    !value.ciphertext.length
-  )
-    fail(400, "Chave de recuperação inválida.");
-  return { iv: value.iv, ciphertext: value.ciphertext };
-}
 function envelope(value) {
   if (
     !value ||
@@ -135,7 +123,6 @@ function createIdentity(env, helpers) {
     mfa: !!user.totp_secret,
     recovery: recoveryService.status(user),
     publicKey: JSON.parse(user.public_key),
-    wrappedKey: JSON.parse(user.wrapped_key),
   });
   function setSession(res, user, mfaAt = 0) {
     store.clean();
@@ -249,7 +236,7 @@ function createIdentity(env, helpers) {
       if (route === "/api/auth/register" && post) {
         if (!store.rate("register:" + ip, 3, 3600000))
           fail(429, "Limite de cadastros atingido. Tente mais tarde.");
-        const p = await input(),
+        const p = await input(1000000),
           email = emailOf(p.email),
           name = asText(p.name, 60).trim();
         const owner = db
@@ -290,17 +277,12 @@ function createIdentity(env, helpers) {
           );
         const id = asText(p.id, 64);
         if (!/^[0-9a-f-]{36}$/.test(id)) fail(400, "Identificador inválido.");
-        const pub = JSON.stringify(publicKey(p.publicKey)),
-          wrapped = JSON.stringify(wrappedKey(p.wrappedKey)),
-          recovery = asText(p.recoveryProof, 100);
-        if (!/^[A-Za-z0-9+/]{43}=$/.test(recovery))
-          fail(400, "Gere seu kit de recuperação.");
-        let assistedKey = null;
-        if (p.assistedKey) {
-          if (p.assistedConsent !== true)
-            fail(400, "Confirme a recuperação assistida.");
-          assistedKey = p.assistedKey;
-        }
+        const pub = JSON.stringify(publicKey(p.publicKey));
+        const initial = p.initialEnvelope
+          ? JSON.stringify(envelope(p.initialEnvelope))
+          : null;
+        if (p.assistedConsent !== true || !p.assistedKey)
+          fail(400, "Atualize o MLG e confirme a sincronização da conta.");
         const hash = await hashing(() => C.passwordHash(p.password));
         store.transaction(() => {
           if (
@@ -322,15 +304,18 @@ function createIdentity(env, helpers) {
             name,
             hash,
             pub,
-            wrapped,
-            C.digest(recovery),
+            "{}", // Compatibility columns for earlier SQLite databases.
+            "",
             Date.now(),
           );
-          if (assistedKey)
-            recoveryService.enroll(
-              db.prepare("SELECT * FROM users WHERE id=?").get(id),
-              assistedKey,
-            );
+          recoveryService.enroll(
+            db.prepare("SELECT * FROM users WHERE id=?").get(id),
+            p.assistedKey,
+          );
+          if (initial)
+            db.prepare(
+              "INSERT INTO vaults(user_id,content,revision,updated_at) VALUES(?,?,1,?)",
+            ).run(id, initial, Date.now());
         });
         if (ownerClaim) {
           db.prepare("UPDATE users SET role='admin' WHERE id=?").run(id);
@@ -423,42 +408,11 @@ function createIdentity(env, helpers) {
         json(res, 200, { ok: true });
         return true;
       }
-      if (route === "/api/auth/recover" && post) {
-        const p = await input(),
-          email = emailOf(p.email);
-        if (!store.rate("recover:" + C.digest(email), 5, 3600000))
-          fail(429, "Aguarde antes de tentar novamente.");
-        const user = db
-          .prepare("SELECT * FROM users WHERE email=? AND disabled=0")
-          .get(email);
-        if (
-          !user ||
-          !C.same(C.digest(asText(p.recoveryProof, 100)), user.recovery_hash)
-        )
-          fail(401, "Kit de recuperação inválido.");
-        const password = asText(p.password, 128);
-        if (!Policy.inspect(password).valid)
-          fail(
-            400,
-            "Use uma senha média ou forte, com pelo menos 8 caracteres.",
-          );
-        const hash = await hashing(() => C.passwordHash(password));
-        store.transaction(() => {
-          db.prepare(
-            "UPDATE users SET password_hash=?,totp_secret=NULL,totp_pending=NULL,totp_step=-1,version=version+1 WHERE id=?",
-          ).run(hash, user.id);
-          db.prepare("DELETE FROM sessions WHERE user_id=?").run(user.id);
-          db.prepare("DELETE FROM challenges WHERE user_id=?").run(user.id);
-        });
-        store.event(user.id, "account.recovered");
-        json(res, 200, {
-          user: setSession(
-            res,
-            db.prepare("SELECT * FROM users WHERE id=?").get(user.id),
-          ),
-        });
-        return true;
-      }
+      if (route === "/api/auth/recover" && post)
+        fail(
+          410,
+          "Use a recuperação por e-mail. Arquivos não alteram credenciais.",
+        );
       if (route === "/api/auth/mfa/setup" && post) {
         const user = requireUser(req),
           p = await input();
@@ -555,8 +509,13 @@ function createIdentity(env, helpers) {
           });
           return true;
         }
-        const p = await input(7.1e6),
-          content = JSON.stringify(envelope(p.envelope));
+        const p = await input(7.1e6);
+        if (
+          (p.accountId && p.accountId !== user.id) ||
+          requireUser(req).id !== user.id
+        )
+          fail(403, "A conta mudou. Reabra o MLG.");
+        const content = JSON.stringify(envelope(p.envelope));
         if (Buffer.byteLength(content) > 5 * 1024 * 1024)
           fail(
             413,

@@ -1,4 +1,4 @@
-/* ECDH P-256 + HKDF-SHA256 + AES-256-GCM. Private keys never go to the API unwrapped. */
+/* ECDH P-256 + HKDF-SHA256 + AES-256-GCM. The account server protects keys for authenticated cross-device access. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === "object") module.exports = api;
@@ -57,16 +57,22 @@
       ["deriveBits"],
     );
   }
-  async function create(id) {
+  async function generatePair() {
     const pair = await subtle.generateKey(
       { name: "ECDH", namedCurve: "P-256" },
       true,
       ["deriveBits"],
     );
-    const recovery = b64(random(32));
     return {
       privateKey: pair.privateKey,
       publicKey: await subtle.exportKey("jwk", pair.publicKey),
+    };
+  }
+  async function create(id) {
+    const pair = await generatePair();
+    const recovery = b64(random(32));
+    return {
+      ...pair,
       recovery,
       recoveryProof: await recoveryProof(recovery),
       wrapped: await wrap(pair.privateKey, recovery, id),
@@ -155,8 +161,74 @@
       ["deriveBits"],
     );
   }
+  // Portable backup is independent of the account key and cannot log in.
+  const backupFormat = "MLG-DATA-1";
+  async function fileKey(password, salt) {
+    const material = await subtle.importKey(
+      "raw",
+      enc.encode(password),
+      "PBKDF2",
+      false,
+      ["deriveKey"],
+    );
+    return subtle.deriveKey(
+      { name: "PBKDF2", hash: "SHA-256", iterations: 600000, salt },
+      material,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt", "decrypt"],
+    );
+  }
+  async function sealBackup(data, password) {
+    if (
+      typeof password !== "string" ||
+      password.length < 10 ||
+      password.length > 128
+    )
+      throw Error("Escolha de 10 a 128 caracteres para proteger o arquivo.");
+    const salt = random(16),
+      iv = random(12);
+    const ciphertext = await subtle.encrypt(
+      { name: "AES-GCM", iv, additionalData: enc.encode(backupFormat) },
+      await fileKey(password, salt),
+      enc.encode(JSON.stringify(data)),
+    );
+    return {
+      format: backupFormat,
+      salt: b64(salt),
+      iv: b64(iv),
+      ciphertext: b64(ciphertext),
+    };
+  }
+  async function openBackup(packet, password) {
+    if (
+      packet?.format !== backupFormat ||
+      packet.salt?.length !== 24 ||
+      packet.iv?.length !== 16 ||
+      typeof packet.ciphertext !== "string" ||
+      packet.ciphertext.length > 7e6
+    )
+      throw Error("Escolha um backup cifrado do MLG.");
+    try {
+      const data = await subtle.decrypt(
+        {
+          name: "AES-GCM",
+          iv: bytes(packet.iv),
+          additionalData: enc.encode(backupFormat),
+        },
+        await fileKey(password, bytes(packet.salt)),
+        bytes(packet.ciphertext),
+      );
+      return JSON.parse(dec.decode(data));
+    } catch {
+      throw Error("Senha do arquivo incorreta ou backup danificado.");
+    }
+  }
   return {
+    sealBackup,
+    openBackup,
     create,
+    generatePair,
     wrap,
     unwrap,
     recoveryProof,

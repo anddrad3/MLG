@@ -2,7 +2,7 @@
 
 [Mapa técnico](docs/MAP.md) · [Alterações](docs/CHANGELOG.md)
 
-Versão **2.1.4**. Portal pessoal com Financeiro, contas no SQLite, dados privados
+Versão **2.1.5**. Portal pessoal com Financeiro, contas no SQLite, dados privados
 cifrados no navegador, recuperação assistida por e-mail e aplicativos pessoais isolados.
 
 A página inicial pode ser explorada sem conta. **Entrar** e **Criar conta**
@@ -42,19 +42,24 @@ protegida da chave da conta. Isso permite recuperar o conteúdo após autentica�
 O servidor pode decifrar os dados com a chave de proteção. E-mail, nome inicial,
 permissões, sessões e catálogo público são metadados do servidor.
 
+Entre em qualquer dispositivo com e-mail, senha e Authenticator, se ativado.
+O QR é opcional. Em contas criadas antes da proteção da chave no servidor,
+abra uma vez a conta no navegador onde os dados ainda abrem. Aguarde a indicação
+**Sincronização ativa** no perfil antes de limpar os dados desse navegador.
+
 Em **Meu perfil → Recuperação por e-mail**, confirme seu endereço assim que o
-administrador habilitar o [Gmail](docs/AUTH.md). Quem já tinha conta precisa
-ativar a recuperação em um aparelho autorizado. **Esqueci minha senha** usa
-um link de uso único de 15 minutos e mantém o Authenticator. O kit é opcional
-e continua sendo uma credencial poderosa, capaz de redefinir o Authenticator.
-Guarde-o em segurança se decidir baixá-lo. Sem e-mail confirmado, guarde um
-meio alternativo de acesso. Contas antigas sem recuperação assistida precisam
-do kit ou de um aparelho autorizado para abrir os dados em outro dispositivo.
+administrador habilitar o [Gmail](docs/AUTH.md). **Esqueci minha senha** usa
+um link de uso único de 15 minutos e mantém o Authenticator.
+
+Para guardar dados mesmo após a exclusão da conta, escolha **Meu perfil → Baixar
+backup cifrado** antes de excluir. Na conta nova, escolha **Restaurar backup** e
+informe a senha do arquivo. O arquivo não dá acesso à conta nem redefine o MFA.
+Leia o [contrato do backup](docs/AUTH.md#backup-portátil) antes de restaurar.
 
 A [sincronização](docs/AUTH.md) é automática. Na abertura, uma cópia local
 desatualizada não bloqueia a conta. A última cópia divergente fica disponível
 em **Meu perfil → Sincronização e backup** no aparelho em que foi criada.
-Guarde os arquivos JSON baixados em local seguro, pois contêm dados legíveis.
+Guarde o arquivo e sua senha em locais seguros separados.
 
 O login e o cadastro usam contas do servidor. Limpar o navegador remove as
 chaves e cópias daquele aparelho e mantém a conta remota.
@@ -129,7 +134,7 @@ podem mudar a identificação da origem; revise a prévia antes de importar.
 Linhas nomeadas sem valor são informadas na prévia, sem inventar quantias.
 
 As abas de lançamentos não são um backup completo de perfil, fotos, cofre e
-regras de recorrência. Para preservar toda a sessão, baixe os dados da conta com a opção **Baixar backup** do perfil antes de limpar o navegador.
+regras de recorrência. O perfil oferece um **backup cifrado** opcional com os dados da conta.
 
 ## IA financeira
 
