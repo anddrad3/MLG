@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 2.1.4 · 17/12/2026
+
+- [Início e Financeiro](UI.md) recuperam o balde, separam o retorno da calculadora e preservam o papel de parede no escuro. O seletor de emoji carrega em lotes.
+- [Contas](AUTH.md) passam a ignorar confirmações duplicadas e guardar a última cópia local divergente sem bloquear a abertura. Retirados os atalhos de migração de perfis locais.
+- [Criar](APPS.md) oferece seleção direta entre quatro provedores e conexões independentes. Os backups legíveis do perfil omitem o campo de credenciais de IA e integrações.
+
 ## 2.1.3 · 16/12/2026
 
 - O [criador](APPS.md) mostra a cota restante e a renovação em horário local. Recusas de autenticação, modelo e limites externos devolvem a reserva do MLG. Os contadores antigos são reconciliados uma vez com o histórico completo.

@@ -85,10 +85,8 @@
             <header class="mlg-finance-header sheet-panel scroll-morph-stage rounded-[1.75rem] p-4 md:p-5 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between mb-6">
                 <!-- Esquerda: Ações Principais -->
                 <div class="mlg-header-navigation flex flex-wrap items-center justify-center gap-2 xl:justify-start">
-                    <button class="header-button text-gray-900 dark:text-zinc-100 p-3 rounded-full hover:bg-gray-200 dark:hover:bg-zinc-800" aria-label="Voltar">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                        </svg>
+                    <button class="header-button text-gray-900 dark:text-zinc-100 p-3 rounded-full hover:bg-gray-200 dark:hover:bg-zinc-800" aria-label="Voltar" title="Voltar ao MLG">
+                        <img src="/assets/logo.png?v=2" width="32" height="32" alt="Página inicial do MLG" class="mlg-finance-bucket">
                     </button>
                     <button id="settings-button" class="header-button text-gray-900 dark:text-zinc-100 p-3 rounded-full hover:bg-gray-200 dark:hover:bg-zinc-800" aria-label="Abrir configurações">
                          <i class="fa-solid fa-gear h-6 w-6"></i>
@@ -105,7 +103,7 @@
 
                 <!-- Centro: Seletor de Mês -->
                 <div class="mlg-header-center flex flex-col items-center justify-center gap-3">
-                    <img src="../assets/logo.png" alt="MLG" class="mlg-finance-logo"><div class="app-brand">
+                    <span class="mlg-finance-symbol" aria-hidden="true"><i class="fa-solid fa-calculator"></i></span><div class="app-brand">
                         <p class="app-brand-title">Financeiro</p>
                         <p class="app-brand-subtitle">Seu comando absoluto do dinheiro</p>
                     </div>

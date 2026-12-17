@@ -31,19 +31,63 @@
     const first=[...new Intl.Segmenter('pt',{granularity:'grapheme'}).segment(String(value||'').trim())][0]?.segment||'';
     return /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(first)?first.slice(0,32):'';
   }
+  let emojiLoad;
+  function loadEmojis(){
+    if(window.MLGEmojis)return Promise.resolve(window.MLGEmojis);
+    if(!emojiLoad)emojiLoad=new Promise((resolve,reject)=>{
+      const script=document.createElement('script');
+      script.src='/assets/js/emojis.js';
+      script.onload=()=>window.MLGEmojis?resolve(window.MLGEmojis):reject(Error());
+      script.onerror=reject;
+      document.head.append(script);
+    }).catch(error=>{emojiLoad=null;throw error;});
+    return emojiLoad;
+  }
   async function emojiPicker(onChoose,anchor){
     const existing=document.querySelector('.mlg-emoji-popover');if(existing){existing.remove();return;}
-    const d=document.createElement('section');d.className='mlg-emoji-popover';d.setAttribute('aria-label','Escolher emoji');d.innerHTML='<div class="mlg-account-form"><header><h2>Seu emoji</h2><button type="button" data-close aria-label="Fechar emojis">×</button></header><input aria-label="Buscar emoji" placeholder="Buscar pelo nome (em inglês)…"><select aria-label="Categoria"></select><div class="mlg-emoji-grid"></div></div>';
-    (anchor?.closest('.mlg-status-fields')||document.querySelector('.mlg-settings form')||document.body).append(d);d.querySelector('[data-close]').onclick=()=>d.remove();d.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();d.remove();anchor?.focus();}});
-    try{if(!window.MLGEmojis)await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/assets/js/emojis.js';script.onload=resolve;script.onerror=reject;document.head.append(script);});const select=d.querySelector('select');for(const group of ['Todos',...new Set(MLGEmojis.map(e=>e[2]))]){const o=document.createElement('option');o.textContent=group;select.append(o);}function render(){const q=d.querySelector('input').value.toLowerCase(),grid=d.querySelector('.mlg-emoji-grid');grid.replaceChildren();MLGEmojis.filter(e=>(select.value==='Todos'||e[2]===select.value)&&(!q||e[1].includes(q)||e[0]===q)).forEach(([emoji,label])=>{const b=document.createElement('button');b.type='button';b.textContent=emoji;b.title=label;b.setAttribute('aria-label',label);b.onclick=()=>{onChoose(emoji);d.remove();anchor?.focus();};grid.append(b);});}d.querySelector('input').oninput=select.onchange=render;render();d.querySelector('input').focus();}catch{d.querySelector('.mlg-emoji-grid').textContent='Não foi possível abrir os emojis. Tente novamente.';}
+    const d=document.createElement('section');d.className='mlg-emoji-popover';d.setAttribute('aria-label','Escolher emoji');
+    d.innerHTML='<div class="mlg-account-form"><header><h2>Seu emoji</h2><button type="button" data-close aria-label="Fechar emojis">×</button></header><input aria-label="Buscar emoji" placeholder="Buscar pelo nome (em inglês)…"><select aria-label="Categoria"><option>Todos</option></select><div class="mlg-emoji-grid"></div></div>';
+    (anchor?.closest('.mlg-status-fields')||document.querySelector('.mlg-settings form')||document.body).append(d);
+    const close=()=>{d.remove();anchor?.focus({preventScroll:true});};
+    d.querySelector('[data-close]').onclick=close;
+    d.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();}});
+    const select=d.querySelector('select'),input=d.querySelector('input'),grid=d.querySelector('.mlg-emoji-grid');
+    let catalog=window.MLGEmojis||[],matches=[],count=0;
+    function more(){
+      const fragment=document.createDocumentFragment(),end=Math.min(count+70,matches.length);
+      while(count<end){
+        const [emoji,label]=matches[count++];
+        const b=document.createElement('button');b.type='button';b.textContent=emoji;b.title=label;b.setAttribute('aria-label',label);fragment.append(b);
+      }
+      grid.append(fragment);
+    }
+    function render(){
+      const q=input.value.toLowerCase().trim();
+      matches=catalog.filter(([e,label,group])=>(select.value==='Todos'||group===select.value)&&(!q||label.includes(q)||e===q));
+      count=0;grid.replaceChildren();grid.scrollTop=0;more();
+      if(!matches.length){const empty=document.createElement('small');empty.style.gridColumn='1 / -1';empty.textContent='Nenhum emoji encontrado.';grid.append(empty);}
+    }
+    grid.onclick=e=>{const b=e.target.closest('button');if(b){onChoose(b.textContent);close();}};
+    grid.onscroll=()=>{if(count<matches.length && grid.scrollHeight-grid.scrollTop-grid.clientHeight<128)more();};
+    grid.onfocusin=e=>{if(e.target===grid.lastElementChild && count<matches.length)more();};
+    input.oninput=select.onchange=render;
+    if(!catalog.length){
+      catalog=Array.from('😀😃😄😁😆😅😂🤣😊😇🙂🙃😉😌😍🥰😘😎🤓🤩🥳😴🤔🤗🥹👍🔥💙',e=>[e,e,'']);
+      render();
+      try {catalog=await loadEmojis();}catch{if(d.isConnected)input.placeholder='Catálogo indisponível. Reabra para tentar.';return;}
+    }
+    if(!d.isConnected)return;
+    for(const group of new Set(catalog.map(e=>e[2]))){const o=document.createElement('option');o.textContent=group;select.append(o);}
+    render();
   }
-  function backup(){const data=MLGAccount.exportProfile(),url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='mlg-backup-perfil.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+  function backup(){const data=MLGAccount.exportProfile();delete data.storage["mlg.aiKeys"];const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='mlg-backup-perfil.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   function openSettings(){
     if(document.querySelector('.mlg-settings'))return;
+    loadEmojis().catch(()=>{});
     const p=MLGAccount.profile;
     const d=dialog('<form class="mlg-account-form"><div class="mlg-form-actions"><h2 class="mlg-grow">Meu perfil</h2><button type="button" data-close aria-label="Fechar perfil">×</button></div><div data-photo></div><label>Nome de usuário<input name="username" minlength="2" maxlength="60" required></label><div class="mlg-status-fields"><label>Seu emoji<input name="emoji" type="hidden"><button type="button" data-emoji-open aria-label="Alterar emoji do perfil">＋</button></label><label>Mensagem de status<input name="message" maxlength="120" placeholder="Como está seu dia?"></label></div><button type="button" data-emoji="">Remover emoji</button><label>Sobre você<textarea name="bio" maxlength="240" rows="2"></textarea></label><div class="mlg-two"><label>Meu status<select name="presence"><option value="online">Online</option><option value="away">Ausente</option><option value="busy">Ocupado</option><option value="offline">Offline</option></select></label><label>Bloquear após<select name="idle"><option value="1">1 minuto</option><option value="5">5 minutos</option><option value="15">15 minutos</option><option value="30">30 minutos</option><option value="60">1 hora</option></select></label></div><button type="button" data-quick>Acesso rápido · PIN e desenho</button><details><summary>Trocar senha</summary><p class="mlg-password-warning">Não há recuperação por e-mail. Guarde a nova senha: esquecê-la exige excluir o perfil e os dados deste navegador para recomeçar.</p><button type="button" data-forgot>Esqueci minha senha atual</button><label>Senha atual<input name="currentPassword" type="password" autocomplete="current-password"></label><label>Nova senha<input name="newPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password"></label><label>Confirmar nova senha<input name="confirmPassword" type="password" autocomplete="new-password"></label></details><p data-error role="status"></p><button class="mlg-primary" type="submit">Salvar perfil</button><div class="mlg-two"><button type="button" data-backup>Baixar backup</button><button type="button" data-lock>Sair / bloquear</button></div><details class="mlg-danger"><summary>Excluir este perfil</summary><p>Remove somente este perfil, suas finanças e notas. Os demais perfis serão preservados. Baixe um backup antes.</p><label>Digite APAGAR para confirmar<input name="eraseConfirm" autocomplete="off"></label><button type="button" data-erase>Apagar meus dados locais</button></details></form>','mlg-settings');
     const form=d.querySelector('form'),f=form.elements,photo=photoPicker(d.querySelector('[data-photo]'),p.photo);f.username.value=p.name;f.bio.value=p.bio||(window.MLGStorage||localStorage).getItem('userBio')||'';f.emoji.value=p.emoji||'';f.message.value=p.message||'';const emojiButton=d.querySelector('[data-emoji-open]');const setEmoji=value=>{f.emoji.value=value;emojiButton.textContent=value||'＋';};setEmoji(p.emoji||'');emojiButton.onclick=()=>emojiPicker(setEmoji,emojiButton);d.querySelectorAll('[data-emoji]').forEach(b=>b.onclick=()=>setEmoji(b.dataset.emoji));f.presence.value=p.presence||'online';f.idle.value=String(p.idleMinutes||15);
-    window.MLGCloud?.eyes(d);if(p.cloud){d.querySelector('.mlg-password-warning').textContent='Ative a recuperação por e-mail nesta conta. Kits antigos continuam funcionando como opção adicional.';const row=document.createElement('div');row.className='mlg-two';const mfa=document.createElement('button');mfa.type='button';mfa.textContent='Authenticator';mfa.onclick=()=>MLGCloud.mfaSetup();const logout=document.createElement('button');logout.type='button';logout.textContent='Sair da conta';logout.onclick=()=>MLGCloud.logout().catch(e=>d.querySelector('[data-error]').textContent=e.message);const sync=document.createElement('button');sync.type='button';sync.textContent='Sincronização e backup';sync.onclick=()=>MLGCloud.resolveConflict();const recovery=document.createElement('button');recovery.type='button';recovery.textContent='Recuperação por e-mail';recovery.onclick=()=>MLGCloud.recoverySettings();row.append(mfa,logout,sync,recovery);d.querySelector('[data-quick]').after(row);const label=document.createElement('label');label.textContent='Código Authenticator para trocar senha, se ativado';const input=document.createElement('input');input.name='mfaCode';input.inputMode='numeric';input.maxLength=6;label.append(input);f.confirmPassword.closest('label').after(label);d.querySelector('[data-erase]').textContent='Excluir conta e dados do servidor';}else if(window.MLGCloud?.enabled){const b=document.createElement('button');b.type='button';b.textContent='Migrar este perfil para uma conta cifrada';b.onclick=()=>MLGCloud.migrate();d.querySelector('[data-quick]').after(b);}
+    window.MLGCloud?.eyes(d);if(p.cloud){d.querySelector('.mlg-password-warning').textContent='Ative a recuperação por e-mail nesta conta. Kits antigos continuam funcionando como opção adicional.';const row=document.createElement('div');row.className='mlg-two';const mfa=document.createElement('button');mfa.type='button';mfa.textContent='Authenticator';mfa.onclick=()=>MLGCloud.mfaSetup();const logout=document.createElement('button');logout.type='button';logout.textContent='Sair da conta';logout.onclick=()=>MLGCloud.logout().catch(e=>d.querySelector('[data-error]').textContent=e.message);const sync=document.createElement('button');sync.type='button';sync.textContent='Sincronização e backup';sync.onclick=()=>MLGCloud.resolveConflict();const recovery=document.createElement('button');recovery.type='button';recovery.textContent='Recuperação por e-mail';recovery.onclick=()=>MLGCloud.recoverySettings();row.append(mfa,logout,sync,recovery);d.querySelector('[data-quick]').after(row);const label=document.createElement('label');label.textContent='Código Authenticator para trocar senha, se ativado';const input=document.createElement('input');input.name='mfaCode';input.inputMode='numeric';input.maxLength=6;label.append(input);f.confirmPassword.closest('label').after(label);d.querySelector('[data-erase]').textContent='Excluir conta e dados do servidor';}
     d.querySelector('[data-quick]').onclick=()=>MLGAccount.configureQuickAccess();d.querySelector('[data-forgot]').onclick=()=>forgotPassword(p.id);d.querySelector('[data-close]').onclick=()=>close(d);d.querySelector('[data-backup]').onclick=backup;d.querySelector('[data-lock]').onclick=()=>{close(d);MLGAccount.lock();};
     d.querySelector('[data-erase]').onclick=()=>{if(f.eraseConfirm.value!=='APAGAR'){d.querySelector('[data-error]').textContent='Digite APAGAR para confirmar.';return;}MLGAccount.deleteProfile(p.id);};
     form.onsubmit=async e=>{e.preventDefault();const b=d.querySelector('[type=submit]');b.disabled=true;try{if(f.username.value.trim().length<2)throw Error('Digite seu nome.');if(f.newPassword.value!==f.confirmPassword.value)throw Error('As novas senhas não coincidem.');await MLGAccount.updateProfile({name:f.username.value.trim(),bio:f.bio.value.trim(),photo:photo(),presence:f.presence.value,idleMinutes:Number(f.idle.value),emoji:f.emoji.value,message:f.message.value},f.currentPassword.value,f.newPassword.value,f.mfaCode?.value);close(d);}catch(error){d.querySelector('[data-error]').textContent=error.message;}finally{b.disabled=false;}};

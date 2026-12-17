@@ -102,7 +102,16 @@
   gap: 10px !important;
 }
 .mlg-emoji-popover .mlg-emoji-grid {
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
   max-height: min(260px, 32dvh);
+  overflow-x: hidden;
+}
+.mlg-emoji-popover .mlg-emoji-grid button {
+  display: grid;
+  place-items: center;
+  padding: 0 !important;
+  min-width: 0;
+  line-height: 1;
 }
 .mlg-method-tabs {
   display: flex;

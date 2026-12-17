@@ -164,21 +164,7 @@ test("cloud access offers sign in and registration without an existing browser p
 });
 
 test("temporary vault failure preserves an encrypted draft and explicit flush retries it", async (t) => {
-  const { server, boot } = await fixture(t),
-    w = await boot(),
-    d = w.MLGCloud.login("register"),
-    f = d.querySelector("form");
-  f.elements.name.value = "Retry Test";
-  f.elements.email.value = "retry@example.test";
-  await f.onsubmit({ preventDefault() {} });
-  f.elements.password.value = f.elements.confirm.value = "V7!pR9#mK4$zL8";
-  await f.onsubmit({ preventDefault() {} });
-  f.elements.pin.value = f.elements.pinConfirm.value = "4829";
-  f.elements.recoveryAck.checked = true;
-  for (const target of ["[data-pattern]", "[data-confirm-pattern]"])
-    for (const n of [1, 2, 5, 9])
-      f.querySelector(target + ' [data-point="' + n + '"]').click();
-  await f.onsubmit({ preventDefault() {} });
+  const { server, boot, w } = await registered(t);
   const fetchOK = w.fetch;
   let failed = false;
   w.fetch = async (url, options) => {
@@ -204,4 +190,82 @@ test("temporary vault failure preserves an encrypted draft and explicit flush re
     .get(w.MLGCloud.user.id);
   assert.equal(row.revision, 2);
   assert.ok(!row.content.includes("draft retained"));
+});
+
+async function registered(t) {
+  const { server, boot } = await fixture(t),
+    w = await boot(),
+    d = w.MLGCloud.login("register"),
+    f = d.querySelector("form");
+  f.elements.name.value = "Retry Test";
+  f.elements.email.value = "retry@example.test";
+  await f.onsubmit({ preventDefault() {} });
+  f.elements.password.value = f.elements.confirm.value = "V7!pR9#mK4$zL8";
+  await f.onsubmit({ preventDefault() {} });
+  f.elements.pin.value = f.elements.pinConfirm.value = "4829";
+  f.elements.recoveryAck.checked = true;
+  for (const target of ["[data-pattern]", "[data-confirm-pattern]"])
+    for (const n of [1, 2, 5, 9])
+      f.querySelector(target + ' [data-point="' + n + '"]').click();
+  await f.onsubmit({ preventDefault() {} });
+  return { server, boot, w };
+}
+test("login and registration offer accounts only even with a legacy registry",async t=>{
+ const { boot }=await fixture(t);
+ const w=await boot({"mlg.accounts.v2":JSON.stringify({profiles:[{id:"legacy"}]})});
+ const d=w.MLGCloud.login();
+ assert.doesNotMatch(d.textContent,/perfil antigo/i);
+ d.querySelector("[data-register]").click();
+ assert.doesNotMatch(d.textContent,/perfil antigo/i);
+});
+test("lost acknowledgement and an unchanged write do not block or duplicate vault revisions",async t=>{
+ const { boot, w }=await registered(t);
+ const original=w.fetch;
+ w.fetch=async(url,opts)=>{
+   const response=await original(url,opts);
+   if(url==="/api/vault" && opts.method==="POST")throw Error("connection reset");
+   return response;
+ };
+ w.MLGStorage.setItem("mlg.notes.v1","saved once");
+ await assert.rejects(w.MLGCloud.flush(),/connection reset/);
+ const second=await boot();
+ assert.equal(second.MLGStorage.getItem("mlg.notes.v1"),"saved once");
+ second.MLGStorage.setItem("mlg.notes.v1","saved once");
+ await second.MLGCloud.flush();
+ assert.equal((await second.MLGCloud.api("vault")).revision,2);
+ await second.MLGCloud.resolveConflict();
+ assert.equal(second.document.querySelector("[data-recovered]"),null);
+});
+test("stale offline draft keeps an encrypted copy without blocking later edits",async t=>{
+ const {boot,w}=await registered(t);
+ const parallel=await boot();
+ parallel.MLGStorage.setItem("mlg.notes.v1","version in account");
+ await parallel.MLGCloud.flush();
+ w.fetch=async()=>{throw Error("offline");};
+ w.MLGStorage.setItem("mlg.notes.v1","local draft");
+ await assert.rejects(w.MLGCloud.flush(),/offline/);
+ const next=await boot();
+ assert.equal(next.MLGStorage.getItem("mlg.notes.v1"),"version in account");
+ assert.equal(next.document.querySelector("#mlg-sync-status[data-state=error]"),null);
+ await next.MLGCloud.resolveConflict();
+ assert.ok(next.document.querySelector("[data-recovered]"));
+ assert.doesNotMatch(next.document.body.textContent,/local draft/);
+ next.MLGStorage.setItem("mlg.notes.v1","edit after recovery");
+ await next.MLGCloud.flush();
+ assert.equal((await boot()).MLGStorage.getItem("mlg.notes.v1"),"edit after recovery");
+});
+
+test("simultaneous conflicting writes still require a choice before overwriting the account",async t=>{
+ const {boot,w}=await registered(t);
+ const parallel=await boot();
+ parallel.MLGStorage.setItem("mlg.notes.v1","first write");
+ await parallel.MLGCloud.flush();
+ w.MLGStorage.setItem("mlg.notes.v1","concurrent write");
+ await assert.rejects(w.MLGCloud.flush(),e=>e.status===409);
+ assert.equal((await w.MLGCloud.api("vault")).revision,2);
+ await w.MLGCloud.resolveConflict();
+ const keep=[...w.document.querySelectorAll("button")].find(b=>b.textContent.startsWith("Manter alterações"));
+ assert.ok(keep);
+ await keep.onclick();
+ assert.equal((await boot()).MLGStorage.getItem("mlg.notes.v1"),"concurrent write");
 });

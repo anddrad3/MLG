@@ -18,3 +18,13 @@ Consulte [MAP.md](MAP.md) para arquivos e testes.
 - O login autenticado em outro aparelho obtém a chave por auth/device-key. O e-mail confirmado permite redefinir a senha com auth/reset-request e auth/reset-confirm. O fragmento do link traz uma credencial aleatória de uso único. O banco guarda o resumo do token. A troca mantém MFA e revoga sessões e desafios. A senha nunca vai no e-mail.
 - O pedido tem resposta genérica, limite por IP e endereço, validade de 15 minutos e teto de 50 mensagens diárias no servidor. O kit antigo ainda pode redefinir MFA. O download é opcional.
 - O [cliente](../assets/js/credentials.js) e o servidor aceitam senha média a partir de oito caracteres, com maiúscula, minúscula, número e símbolo. Trincas crescentes ou decrescentes de dígitos invalidam a senha. Senhas existentes continuam funcionando.
+
+## Sincronização de contas
+
+[cloud.js](../assets/js/cloud.js) abre apenas login e cadastro de conta no serviço. A recuperação por e-mail, QR e kit opcional continua disponível. A retirada dos atalhos de migração não apaga dados existentes.
+
+- Em hydrate, a revisão do SQLite orienta a sincronização. Um envio interrompido pode ser repetido se a revisão ainda coincidir. Uma confirmação perdida de conteúdo idêntico limpa a pendência. Gravações sem mudança são ignoradas.
+- Se a revisão avançou e os dados divergem na abertura, a conta prevalece. O IndexedDB guarda a última cópia divergente cifrada por conta neste aparelho, substituída na próxima divergência. Em **Meu perfil → Sincronização e backup**, o titular pode baixá-la em JSON legível. O campo mlg.aiKeys é omitido. A cópia não acompanha outros dispositivos.
+- Em edições simultâneas com a página aberta, a conferência de revisão continua ativa e o usuário escolhe a versão. A exclusão da conta neste dispositivo remove também a chave e as cópias locais.
+
+Rode [cloud.test.cjs](../tests/cloud.test.cjs) com SQLite temporário, incluindo falha de rede, confirmação perdida e edição após recuperação.

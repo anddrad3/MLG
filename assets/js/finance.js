@@ -7362,7 +7362,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             pinWrapper.classList.add('pointer-events-none', 'hidden');
             showMainApp();
             MLGAccount.renderBadge(document.getElementById('mlg-profile'));
-            document.querySelector('[aria-label="Voltar"]').addEventListener('click', () => location.href = '/');
+            document.querySelector('[aria-label="Voltar"]').addEventListener('click', async () => {
+                try { await window.MLGCloud?.flush(); location.href = '/'; }
+                catch { window.MLGCloud?.resolveConflict(); }
+            });
             window.MLGFinance = {
                 isPrivate:()=>isDataLocked,
                 getYear(year){return Array.from({length:12},(_,month)=>({month,metrics:getMonthMetrics(`${year}-${month}`),data:getMonthDataSnapshot(`${year}-${month}`)}));},

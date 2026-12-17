@@ -8,9 +8,10 @@
   top.append($('mlg-profile'));header.before(top);
   const search=$('search-button');search.hidden=true;search.setAttribute('aria-hidden','true');search.tabIndex=-1;document.body.append(search);
   document.querySelector('.mlg-header-navigation').append($('timeline-button'));
-  const logo=document.querySelector('.mlg-finance-logo'),home=document.createElement('a');home.href='/';home.className='mlg-finance-symbol';home.setAttribute('aria-label','Voltar à página inicial do MLG');home.innerHTML='<i class="fa-solid fa-calculator" aria-hidden="true"></i>';logo.replaceWith(home);
+  const symbol=document.querySelector('.mlg-finance-symbol'),home=document.createElement('a');
+  home.href='/';home.className='mlg-mobile-home';home.setAttribute('aria-label','Voltar ao MLG');home.append(document.querySelector('.mlg-finance-bucket').cloneNode());
   const identity=top.querySelector('.mlg-app-identity'),center=document.querySelector('.mlg-header-center'),brand=center.querySelector('.app-brand'),month=$('date-display').parentElement,toolbar=document.querySelector('.mlg-work-toolbar'),views=toolbar.querySelector('.mlg-view-switch');
-  identity.append(home,brand);center.append(views);
+  identity.append(home,symbol,brand);center.append(views);
   const context=document.createElement('div');context.className='mlg-context-row';month.classList.add('mlg-month-navigation');context.append(month);
   const tools=document.createElement('div');tools.className='mlg-money-tools';tools.append($('mlg-box-menu'));context.append(tools);header.after(context);
   // Keep the original switch listener attached while moving its entire container.

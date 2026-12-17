@@ -36,7 +36,7 @@ Com contas habilitadas, `AI_PUBLIC_ENABLED` não autoriza visitantes anônimos:
 `/api/command` e `/api/session` exigem sessão autenticada no SQLite. A chave
 extra `AI_ACCESS_TOKEN` não é pedida na interface.
 
-Reinicie somente o site MLG. Verifique `/api/config` (versão 2.1.3 e
+Reinicie somente o site MLG. Verifique `/api/config` (versão 2.1.4 e
 accountsEnabled=true), home/financeiro/admin e negativa de acesso anônimo ao
 vault/admin. `.env`, `.git`, `data/identity.sqlite` e backend devem retornar 404.
 

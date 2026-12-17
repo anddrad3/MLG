@@ -12,7 +12,19 @@ body.mlg-finance button:disabled{opacity:.35}
 .mlg-topline{display:flex;align-items:center;justify-content:space-between;min-height:50px;gap:16px;margin:0}
 .mlg-app-identity{display:flex;align-items:center;gap:12px}
 .mlg-finance-symbol{width:40px;height:42px;display:grid;place-items:center;font-size:36px;color:#35b77a}
-.mlg-finance-symbol:hover{transform:translateY(-2px)}
+.mlg-finance-bucket{width:32px;height:32px;max-width:none;object-fit:contain;flex-shrink:0}
+.mlg-mobile-home{display:none}
+body.mlg-mobile .mlg-mobile-home{display:grid;place-items:center;width:36px;height:40px;flex-shrink:0}
+body.mlg-mobile .mlg-mobile-home img{width:36px;height:36px}
+body.mlg-mobile .mlg-app-identity{gap:6px}
+body.mlg-guest.mlg-finance .mlg-topline #mlg-profile{display:none!important}
+@media(max-width:375px){
+  body.mlg-finance.mlg-mobile .mlg-login-entry{right:10px;padding:9px 8px;font-size:11px}
+  body.mlg-finance.mlg-mobile .app-brand-title{font-size:17px!important}
+  body.mlg-finance.mlg-mobile .app-brand-subtitle{display:none}
+}
+@media(max-width:410px){body.mlg-mobile .mlg-app-identity .mlg-finance-symbol{font-size:21px;width:20px}body.mlg-mobile .mlg-topline .mlg-profile-badge{min-width:0;max-width:40%}}
+
 body.mlg-finance .app-brand-title{font-size:21px!important;line-height:1.2;font-weight:650;letter-spacing:-.7px!important}
 body.mlg-finance .app-brand-subtitle{font-size:10px;color:var(--muted);margin-top:4px;letter-spacing:.01em}
 .mlg-topline .mlg-profile-badge{background:none!important;border:0;padding:4px!important;color:var(--ink)}

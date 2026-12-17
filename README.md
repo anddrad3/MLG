@@ -2,7 +2,7 @@
 
 [Mapa técnico](docs/MAP.md) · [Alterações](docs/CHANGELOG.md)
 
-Versão **2.1.3**. Portal pessoal com Financeiro, contas no SQLite, dados privados
+Versão **2.1.4**. Portal pessoal com Financeiro, contas no SQLite, dados privados
 cifrados no navegador, recuperação assistida por e-mail e aplicativos pessoais isolados.
 
 A página inicial pode ser explorada sem conta. **Entrar** e **Criar conta**
@@ -51,15 +51,13 @@ Guarde-o em segurança se decidir baixá-lo. Sem e-mail confirmado, guarde um
 meio alternativo de acesso. Contas antigas sem recuperação assistida precisam
 do kit ou de um aparelho autorizado para abrir os dados em outro dispositivo.
 
-A sincronização é automática. Falhas preservam um rascunho cifrado no IndexedDB;
-conflitos entre aparelhos exigem escolha explícita em **Meu perfil →
-Sincronização e backup**, com download prévio. O backup JSON de exportação
-contém dados legíveis e deve ser protegido pelo usuário.
+A [sincronização](docs/AUTH.md) é automática. Na abertura, uma cópia local
+desatualizada não bloqueia a conta. A última cópia divergente fica disponível
+em **Meu perfil → Sincronização e backup** no aparelho em que foi criada.
+Guarde os arquivos JSON baixados em local seguro, pois contêm dados legíveis.
 
-Perfis antigos não são apagados automaticamente. Em **Entrar**, use **Migrar
-perfil antigo deste navegador**, confirme a senha antiga e crie a conta remota.
-O conteúdo é copiado para a conta cifrada e o original permanece no navegador.
-Limpar o navegador remove as chaves daquele aparelho, não a conta remota.
+O login e o cadastro usam contas do servidor. Limpar o navegador remove as
+chaves e cópias daquele aparelho e mantém a conta remota.
 
 Senhas novas exigem 8 a 128 caracteres, maiúsculas, minúsculas, números e
 símbolos. O sistema recusa sequências numéricas de três dígitos em ordem crescente ou decrescente. A barra amarela já permite continuar. O admin
@@ -75,7 +73,7 @@ emojis com busca/categorias, mensagem de status, nome e troca de senha.
 A gaveta reúne aplicativos, busca por nome/intenção, App Store e integrações.
 Planos de fundo de computador/celular e cores dos apps são salvos por conta.
 É possível criar HTML próprio ou gerar um app com uma **chave de API OpenAI, Anthropic, Gemini ou Grok**. Tokens de sessão do Codex/Claude Code não são chaves de API.
-Cada geração/busca por IA pede confirmação e usa os créditos do próprio usuário.
+Em **Criar → IA para criar este app**, escolha uma [conexão](docs/APPS.md) ou configure uma nova. Cada geração/busca por IA pede confirmação e usa os créditos do próprio usuário.
 
 Apps privados abrem na página dedicada /apps/ e podem ser fixados no início com ícone e cor próprios. Executam em iframe sem acesso ao DOM, cookies, rede ou dados de
 outros apps. A ponte `MLGApp.load/save/request` só libera dados do app aberto.

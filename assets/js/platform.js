@@ -281,7 +281,8 @@
   function applyWallpaper() {
     const data = read("mlg.wallpaper", {}),
       mobile = matchMedia("(max-width:700px)").matches,
-      value = (mobile ? data.mobile : data.desktop) || data.desktop;
+      value =
+        (mobile ? data.mobile : data.desktop) || data.desktop || data.mobile;
     const valid =
       typeof value === "string" &&
       /^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/]+=*$/.test(value);
@@ -462,7 +463,7 @@
     const ai = button("Buscar com IA", async () => {
       try {
         if (!requireAccount()) return;
-        const keys = read("mlg.aiKeys", {});
+        const keys = connection();
         if (
           !keys.provider ||
           !keys.key ||
@@ -499,24 +500,50 @@
     render();
     window.lucide?.createIcons();
   }
-  function aiSettings() {
+  const providers = {
+    openai: "OpenAI",
+    anthropic: "Claude (Anthropic)",
+    gemini: "Gemini (Google)",
+    grok: "Grok (xAI)",
+  };
+  function connections() {
+    const saved = read("mlg.aiKeys", {});
+    saved.connections ||= {};
+    if (saved.key && Object.hasOwn(providers, saved.provider))
+      saved.connections[saved.provider] = {
+        key: saved.key,
+        model: saved.model || "",
+      };
+    delete saved.key;
+    delete saved.model;
+    return saved;
+  }
+  function connection(id) {
+    const saved = connections();
+    const provider = id || saved.provider || "openai";
+    return {
+      provider,
+      key: saved.connections[provider]?.key || "",
+      model: saved.connections[provider]?.model || "",
+    };
+  }
+  function providerPicker(id) {
+    const select = el("select");
+    for (const [value, name] of Object.entries(providers)) {
+      const option = el("option", name);
+      option.value = value;
+      select.append(option);
+    }
+    select.value = Object.hasOwn(providers, id) ? id : "openai";
+    return select;
+  }
+  function aiSettings(preferred, onChange) {
     if (!requireAccount()) return;
     const p = panel("Conectar minha IA"),
-      saved = read("mlg.aiKeys", {}),
-      select = el("select");
-    for (const [value, name] of [
-      ["openai", "OpenAI API"],
-      ["anthropic", "Anthropic API"],
-      ["gemini", "Google Gemini API"],
-      ["grok", "xAI Grok API"],
-    ]) {
-      const o = el("option", name);
-      o.value = value;
-      select.append(o);
-    }
-    select.value = saved.provider || "openai";
-    const key = label("Chave de API", "password", saved.key || ""),
-      model = label("Modelo (opcional)", "text", saved.model || "");
+      select = providerPicker(preferred || connections().provider),
+      active = connection(select.value),
+      key = label("Chave de API", "password", active.key),
+      model = label("Modelo (opcional)", "text", active.model);
     select.setAttribute("aria-label", "Provedor de IA");
     const validateKey = () => {
       const problem = MLGProviderKeyIssue(select.value, key.input.value.trim());
@@ -593,9 +620,11 @@
       p.status.textContent = key.input.value ? validateKey() : "";
     };
     select.onchange = () => {
-      const same = select.value === saved.provider;
-      key.input.value = same ? saved.key || "" : "";
-      model.input.value = same ? saved.model || "" : "";
+      const active = connection(select.value);
+      if (key.input.type === "text") key.input.nextElementSibling?.click();
+      key.input.type = "password";
+      key.input.value = active.key;
+      model.input.value = active.model;
       updateProvider();
     };
     key.input.autocomplete = "off";
@@ -608,25 +637,28 @@
           key.input.focus();
           return;
         }
-        write(
-          "mlg.aiKeys",
-          Object.assign(saved, {
-            provider: select.value,
-            model: model.input.value.trim(),
-            key: key.input.value.trim(),
-          }),
-        );
-        p.status.textContent = MLGCloud.user
-          ? "Conexão guardada no espaço cifrado da conta."
-          : "Chave disponível somente nesta sessão. Migre para uma conta para sincronizar com criptografia.";
+        const saved = connections();
+        saved.provider = select.value;
+        saved.connections[select.value] = {
+          key: key.input.value.trim(),
+          model: model.input.value.trim(),
+        };
+        write("mlg.aiKeys", saved);
+        onChange?.(select.value);
+        p.status.textContent =
+          "Conexão salva. Este será o provedor padrão para criação e busca.";
       },
       "mlg-primary",
     );
     const remove = button("Remover chave", () => {
-      Object.assign(saved, { provider: "", key: "", model: "" });
+      const saved = connections();
+      delete saved.connections[select.value];
+      if (saved.provider === select.value)
+        saved.provider = Object.keys(saved.connections)[0] || "";
       model.input.value = "";
       write("mlg.aiKeys", saved);
       key.input.value = "";
+      onChange?.(select.value);
       p.status.textContent = "Chave removida.";
     });
     p.status.classList.add("mlg-provider-status");
@@ -733,55 +765,76 @@
       }
     }
     refreshQuota();
-    const generate = button("Gerar com minha IA", async () => {
-      if (generate.disabled) return;
-      generate.disabled = true;
-      try {
-        const keys = read("mlg.aiKeys", {});
-        if (
-          !keys.provider ||
-          !keys.key ||
-          MLGProviderKeyIssue(keys.provider, keys.key)
-        ) {
-          aiSettings();
+    const provider = providerPicker(connections().provider);
+    const choice = el("label", "IA para criar este app");
+    choice.append(provider);
+    provider.setAttribute("aria-label", "IA para criar este app");
+    const configure = button("", () =>
+      aiSettings(provider.value, updateChoice),
+    );
+    function updateChoice(id) {
+      provider.value = id;
+      const name = providers[id].split(" ")[0];
+      const ready = !!connection(id).key;
+      generate.textContent = "Gerar com " + name;
+      configure.textContent =
+        (ready ? "Editar conexão" : "Conectar") + " · " + name;
+      feedback.textContent = ready
+        ? ""
+        : "Conecte sua própria chave deste provedor para gerar o app.";
+    }
+    provider.onchange = () => updateChoice(provider.value);
+    const generate = button(
+      "",
+      async () => {
+        if (generate.disabled) return;
+        const keys = connection(provider.value);
+        if (!keys.key || MLGProviderKeyIssue(keys.provider, keys.key)) {
+          configure.click();
           return;
         }
-        if (!description.value.trim()) {
+        generate.disabled = configure.disabled = provider.disabled = true;
+        try {
+          if (!description.value.trim()) {
+            feedback.textContent =
+              "Descreva o que o app deve fazer antes de gerar.";
+            description.focus();
+            return;
+          }
+          if (
+            !(await ask(
+              "Gerar app com IA",
+              "Provedor escolhido · " +
+                keys.provider +
+                ". Usarei sua chave de API para este pedido. O provedor pode consumir créditos. O app fica privado até você decidir publicá-lo.",
+            ))
+          )
+            return;
+          feedback.textContent = "Criando seu app…";
+          const result = await MLGCloud.api("builder", {
+            provider: keys.provider,
+            model: keys.model,
+            apiKey: keys.key,
+            prompt: description.value,
+            consent: true,
+          }).finally(() => {
+            void refreshQuota();
+          });
+          code.value = result.code;
           feedback.textContent =
-            "Descreva o que o app deve fazer antes de gerar.";
-          description.focus();
-          return;
+            "App gerado. Confira a prévia antes de salvar.";
+        } catch (e) {
+          feedback.textContent = e.message;
+        } finally {
+          generate.disabled = configure.disabled = provider.disabled = false;
         }
-        if (
-          !(await ask(
-            "Gerar app com IA",
-            "Provedor escolhido · " +
-              keys.provider +
-              ". Usarei sua chave de API para este pedido. O provedor pode consumir créditos. O app fica privado até você decidir publicá-lo.",
-          ))
-        )
-          return;
-        feedback.textContent = "Criando seu app…";
-        const result = await MLGCloud.api("builder", {
-          provider: keys.provider,
-          model: keys.model,
-          apiKey: keys.key,
-          prompt: description.value,
-          consent: true,
-        }).finally(() => {
-          void refreshQuota();
-        });
-        code.value = result.code;
-        feedback.textContent = "App gerado. Confira a prévia antes de salvar.";
-      } catch (e) {
-        feedback.textContent = e.message;
-      } finally {
-        generate.disabled = false;
-      }
-    });
+      },
+      "mlg-primary",
+    );
+    updateChoice(provider.value);
     actions.append(
       generate,
-      button("Minha IA", aiSettings),
+      configure,
       button("Prévia", () => {
         try {
           const app = current();
@@ -840,6 +893,7 @@
       name.l,
       description,
       pin.l,
+      choice,
       quota,
       actions,
       feedback,

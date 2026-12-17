@@ -27,6 +27,9 @@ const command=(type,amount)=>({type,name:type==='entradas'?'Receita teste':'Cont
 test('redesign preserves ten aligned header controls, nested calendars and a live twelve-month overview',async t=>{
  const a=await app(t);a.w.MLGFinance.addCommand(command('entradas',100));a.w.MLGFinance.addCommand(command('despesas',25));
  a.w.eval(fs.readFileSync('assets/js/workspace.js','utf8'));a.w.eval(fs.readFileSync('assets/js/finance-design.js','utf8'));
+ assert.equal(a.w.document.querySelector('.mlg-finance-symbol').closest('button,a'),null);
+ assert.ok(a.w.document.querySelector('.mlg-mobile-home[href="/"] .mlg-finance-bucket'));
+ assert.ok(a.w.document.querySelector('button[aria-label="Voltar"] .mlg-finance-bucket'));
  assert.equal(a.w.document.querySelector('.mlg-header-navigation').children.length,5);assert.equal(a.w.document.querySelector('.mlg-header-tools').children.length,5);
  assert.equal(a.$('search-button').hidden,true);assert.equal(a.$('mlg-profile').closest('header'),null);assert.equal(a.$('calendar-grid-modal').parentElement.id,'date-picker-modal');
  a.w.document.querySelector('[data-view=year]').click();assert.equal(a.w.document.querySelectorAll('.mlg-month-mini').length,12);assert.match(a.w.document.querySelector('.mlg-annual-table').textContent,/100,00/);

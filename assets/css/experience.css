@@ -509,8 +509,28 @@ body:has(.mlg-platform-dock) #home-screen {
 #home-screen hr {
   margin-block: 12px;
 }
-#home-screen footer {
-  display: none;
+#home-screen .mlg-home-bucket {
+  height: .95em;
+  width: .95em;
+  object-fit: contain;
+  margin-inline-end: .16em;
+  user-select: none;
+  pointer-events: none;
+}
+html.dark body.mlg-has-wallpaper {
+  background-image:linear-gradient(#080f1c44,#080f1c88),var(--mlg-wallpaper)!important;
+}
+html body.mlg-has-wallpaper {
+  background-size: cover !important;
+  background-position: center !important;
+  background-repeat: no-repeat !important;
+}
+.mlg-has-wallpaper #home-screen :is(.font-cursive,.mlg-subtitle,.app-icon>span:last-child):not(#time-display,#date-display) {
+  color:white!important;
+  text-shadow:0 1px 5px #0a1226cc;
+}
+@media(max-width:800px){
+  body.mlg-guest #home-screen>.font-cursive{margin-top:36px}
 }
 #home-screen .app-grid {
   padding-block: 14px;
