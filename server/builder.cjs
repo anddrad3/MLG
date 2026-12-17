@@ -1,5 +1,6 @@
 "use strict";
 const keyIssue = require("../assets/js/provider-key.js");
+const { BuilderLimitError } = require("./builder-quota.cjs");
 const providers = {
   gemini: {
     url: "https://generativelanguage.googleapis.com/v1beta/models/",
@@ -53,6 +54,26 @@ function providerFailure(id, status, body, checking = false) {
   const matches = (...values) => values.includes(code) || values.includes(type);
   const message = (detail) =>
     problem(provider + " (HTTP " + status + "). " + detail, 502);
+  if (id === "gemini" && Array.isArray(body?.error?.details)) {
+    const reasons = body.error.details.map((item) => item?.reason);
+    if (reasons.some((r) => ["API_KEY_INVALID", "API_KEY_EXPIRED"].includes(r)))
+      return message(
+        "O Google recusou a chave. Confira se ela está ativa no Google AI Studio.",
+      );
+    if (
+      reasons.some((r) =>
+        [
+          "API_KEY_SERVICE_BLOCKED",
+          "API_KEY_HTTP_REFERRER_BLOCKED",
+          "API_KEY_IP_ADDRESS_BLOCKED",
+          "SERVICE_DISABLED",
+        ].includes(r),
+      )
+    )
+      return message(
+        "As permissões do projeto ou da chave impedem o acesso à API Gemini pelo servidor MLG.",
+      );
+  }
   if (
     matches(
       "insufficient_quota",
@@ -155,6 +176,7 @@ async function request(upstream, id, url, options) {
     response = await upstream(url, options);
     body = await response.json().catch(() => null);
   } catch (error) {
+    if (error instanceof BuilderLimitError) throw error;
     if (["TimeoutError", "AbortError"].includes(error?.name))
       throw problem(
         "O provedor demorou a responder. Confira o uso da API antes de repetir o pedido.",
@@ -188,6 +210,31 @@ async function checkOpenAI(payload, upstream = fetch) {
   );
   if (data.object !== "model" || typeof data.id !== "string")
     throw problem("Resposta inesperada na consulta do modelo.", 502);
+  return { model, available: true };
+}
+async function checkModel(payload, upstream = fetch) {
+  if (payload.provider === "openai") return checkOpenAI(payload, upstream);
+  if (payload.provider !== "gemini")
+    throw problem("Escolha OpenAI ou Gemini para consultar o modelo.");
+  const { provider, model } = connection(payload);
+  const data = await request(
+    upstream,
+    "gemini",
+    provider.url + encodeURIComponent(model),
+    {
+      method: "GET",
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+      headers: { "x-goog-api-key": payload.apiKey },
+    },
+  );
+  if (!data.name || !Array.isArray(data.supportedGenerationMethods))
+    throw problem("Resposta inesperada na consulta do modelo Gemini.", 502);
+  if (!data.supportedGenerationMethods.includes("generateContent"))
+    throw problem(
+      "Modelo Gemini incompatível com a geração de apps. Escolha um modelo de texto.",
+      422,
+    );
   return { model, available: true };
 }
 async function build(payload, upstream = fetch) {
@@ -293,7 +340,7 @@ async function build(payload, upstream = fetch) {
     });
   return { code, model };
 }
-module.exports = { build, providers, checkOpenAI };
+module.exports = { build, providers, checkOpenAI, checkModel };
 async function search(payload, upstream = fetch) {
   if (
     !Array.isArray(payload.catalog) ||

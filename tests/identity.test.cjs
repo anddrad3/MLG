@@ -1137,3 +1137,95 @@ test("OpenAI 401 diagnostics distinguish credentials, network restrictions and m
     );
   }
 });
+
+test("builder refunds provider rejections across accounts and providers, keeps billable failures and isolates metadata checks", async (t) => {
+  let status = 401,
+    posts = 0,
+    checks = 0;
+  const { call, register } = await fixture(t, {}, async (url, opts) => {
+    if (opts.method === "GET") {
+      checks++;
+      assert.equal(
+        url,
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite",
+      );
+      assert.equal(
+        opts.headers["x-goog-api-key"],
+        "mock-provider-key-for-testing",
+      );
+      assert.equal(opts.body, undefined);
+      return Response.json({
+        name: "models/gemini-3.5-flash-lite",
+        supportedGenerationMethods: ["generateContent"],
+      });
+    }
+    posts++;
+    if (status !== 200)
+      return Response.json({ error: { code: "invalid_api_key" } }, { status });
+    return Response.json({
+      candidates: [{ content: { parts: [{ text: "<h1>Ok</h1>" }] } }],
+    });
+  });
+  const a = await register(),
+    b = await register("two@example.test");
+  const payload = {
+    provider: "gemini",
+    apiKey: "mock-provider-key-for-testing",
+    prompt: "Teste",
+    consent: true,
+  };
+  const usage = async (cookie) =>
+    (await call("builder/usage", undefined, cookie)).data;
+  assert.equal((await call("builder/usage")).status, 401);
+  assert.equal((await call("builder/check", payload, a.cookie)).status, 200);
+  assert.equal(checks, 1);
+  assert.equal(
+    (await call("builder", { ...payload, prompt: "" }, a.cookie)).status,
+    400,
+  );
+  for (const code of [401, 401, 403, 429, 400]) {
+    status = code;
+    assert.equal(
+      (await call("builder", { ...payload, provider: "openai" }, a.cookie))
+        .status,
+      502,
+    );
+  }
+  assert.equal(posts, 5);
+  assert.equal((await usage(a.cookie)).day.remaining, 5);
+  assert.equal((await usage(a.cookie)).month.remaining, 20);
+  status = 200;
+  assert.equal((await call("builder", payload, a.cookie)).status, 200);
+  status = 503;
+  assert.equal((await call("builder", payload, a.cookie)).status, 502);
+  assert.equal((await usage(a.cookie)).day.remaining, 3);
+  assert.equal((await usage(a.cookie)).month.remaining, 18);
+  assert.equal((await usage(b.cookie)).day.remaining, 5);
+});
+
+test("Gemini check rejects unsupported generation methods and distinguishes invalid keys", async () => {
+  const { checkModel } = require("../server/builder.cjs");
+  const p = {
+    provider: "gemini",
+    apiKey: "mock-provider-key-for-testing",
+    consent: true,
+  };
+  await assert.rejects(
+    checkModel(p, async () =>
+      Response.json({
+        name: "models/embed",
+        supportedGenerationMethods: ["embedContent"],
+      }),
+    ),
+    /incompatível/,
+  );
+  await assert.rejects(
+    checkModel(p, async () =>
+      Response.json(
+        { error: { details: [{ reason: "API_KEY_INVALID" }] } },
+        { status: 400 },
+      ),
+    ),
+    /recusou a chave/,
+  );
+});

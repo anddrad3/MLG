@@ -531,19 +531,21 @@
         key.input.focus();
         return;
       }
-      if (select.value !== "openai" || check.disabled) return;
+      if (!["openai", "gemini"].includes(select.value) || check.disabled)
+        return;
       const inputs = [check, select, key.input, model.input, save, remove];
       inputs.forEach((control) => (control.disabled = true));
-      p.status.textContent = "Consultando o modelo na OpenAI…";
+      p.status.textContent = "Consultando o modelo…";
       try {
         const result = await MLGCloud.api("builder/check", {
-          provider: "openai",
+          provider: select.value,
           apiKey: key.input.value.trim(),
           model: model.input.value.trim(),
           consent: true,
         });
         p.status.textContent =
-          "A OpenAI confirmou o acesso à consulta de " +
+          (select.value === "gemini" ? "O Google" : "A OpenAI") +
+          " confirmou o acesso à consulta de " +
           result.model +
           ". O teste não verifica saldo nem permissão de geração.";
       } catch (e) {
@@ -561,21 +563,29 @@
     manage.href = "https://platform.openai.com/api-keys";
     manage.target = "_blank";
     manage.rel = "noopener noreferrer";
-    details.append(
-      el(
-        "p",
-        "Use uma chave da OpenAI Platform. A API tem cobrança separada do ChatGPT. O teste consulta o modelo sem gerar texto nem gastar uma tentativa de criação.",
-      ),
-      check,
-      manage,
-      billing,
-    );
+    const help = el("p");
+    details.append(help, check, manage, billing);
     function updateProvider() {
-      details.hidden = select.value !== "openai";
+      const gemini = select.value === "gemini";
+      details.hidden = !gemini && select.value !== "openai";
+      billing.hidden = gemini;
+      manage.href = gemini
+        ? "https://aistudio.google.com/apikey"
+        : "https://platform.openai.com/api-keys";
+      manage.textContent = gemini
+        ? "Chaves do Google AI Studio ↗"
+        : "Chaves da OpenAI ↗";
+      help.textContent =
+        (gemini
+          ? "Use uma chave do Google AI Studio."
+          : "Use uma chave da OpenAI Platform. A API tem cobrança separada do ChatGPT.") +
+        " O teste consulta o modelo sem gerar texto nem gastar uma tentativa de criação.";
       model.input.placeholder =
         select.value === "openai"
           ? "gpt-5-mini (padrão)"
-          : "Padrão do provedor";
+          : gemini
+            ? "gemini-3.5-flash-lite (padrão)"
+            : "Padrão do provedor";
       p.status.textContent = key.input.value ? validateKey() : "";
     }
     updateProvider();
@@ -691,6 +701,38 @@
     });
     const feedback = el("p", undefined, "mlg-provider-status");
     feedback.setAttribute("role", "status");
+    const quota = el("small");
+    let revision = 0;
+    async function refreshQuota() {
+      const current = ++revision;
+      try {
+        const { day, month } = await MLGCloud.api("builder/usage");
+        if (current !== revision || !p.d.open) return;
+        const next = month.remaining === 0 ? month : day;
+        const reset = new Date(next.reset).toLocaleString("pt-BR", {
+          dateStyle: "short",
+          timeStyle: "short",
+        });
+        quota.textContent =
+          "Cota do MLG para criação e busca · " +
+          day.remaining +
+          " de " +
+          day.limit +
+          " disponíveis hoje · " +
+          month.remaining +
+          " de " +
+          month.limit +
+          " no mês. " +
+          (next === day ? "Renovação diária" : "Renovação mensal") +
+          " em " +
+          reset +
+          " (hora local).";
+      } catch {
+        if (current === revision)
+          quota.textContent = "Não foi possível consultar a cota do MLG.";
+      }
+    }
+    refreshQuota();
     const generate = button("Gerar com minha IA", async () => {
       if (generate.disabled) return;
       generate.disabled = true;
@@ -726,6 +768,8 @@
           apiKey: keys.key,
           prompt: description.value,
           consent: true,
+        }).finally(() => {
+          void refreshQuota();
         });
         code.value = result.code;
         feedback.textContent = "App gerado. Confira a prévia antes de salvar.";
@@ -792,7 +836,16 @@
         }
       }),
     );
-    p.body.append(name.l, description, pin.l, actions, feedback, grant, code);
+    p.body.append(
+      name.l,
+      description,
+      pin.l,
+      quota,
+      actions,
+      feedback,
+      grant,
+      code,
+    );
   }
   async function appStore() {
     const p = panel("App Store", true);

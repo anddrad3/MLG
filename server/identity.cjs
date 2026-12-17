@@ -79,6 +79,7 @@ function envelope(value) {
 function createIdentity(env, helpers) {
   const store = openStore(env.MLG_DATA_DIR || path.join(__dirname, "../data"));
   const { db, key } = store;
+  const builderQuota = require("./builder-quota.cjs").createBuilderQuota(store);
   const { body, json } = helpers,
     origin = env.PUBLIC_ORIGIN || `http://127.0.0.1:${env.PORT || 3000}`,
     secure = origin.startsWith("https://");
@@ -707,6 +708,10 @@ function createIdentity(env, helpers) {
         }
         return true;
       }
+      if (route === "/api/builder/usage" && !post) {
+        json(res, 200, builderQuota.usage(requireUser(req).id));
+        return true;
+      }
       if (route === "/api/builder/check" && post) {
         const user = requireUser(req);
         if (!store.rate("builder-check:" + user.id, 6, 600000))
@@ -714,7 +719,7 @@ function createIdentity(env, helpers) {
             429,
             "Aguarde alguns minutos antes de consultar o modelo novamente.",
           );
-        const result = await require("./builder.cjs").checkOpenAI(
+        const result = await require("./builder.cjs").checkModel(
           await input(2048),
           helpers.upstreamFetch,
         );
@@ -724,29 +729,12 @@ function createIdentity(env, helpers) {
       if (route === "/api/builder" && post) {
         const user = requireUser(req),
           p = await input(10000);
-        if (
-          !store.rate(
-            "builder-day:" +
-              user.id +
-              ":" +
-              new Date().toISOString().slice(0, 10),
-            5,
-            86400000,
-          ) ||
-          !store.rate(
-            "builder-month:" +
-              user.id +
-              ":" +
-              new Date().toISOString().slice(0, 7),
-            20,
-            32 * 86400000,
-          )
-        )
-          fail(429, "Limite de criação: 5 pedidos/dia e 20/mês por conta.");
+        if (!store.rate("builder-burst:" + user.id, 12, 60000))
+          fail(429, "Muitas tentativas seguidas. Aguarde um minuto.");
         const builder = require("./builder.cjs");
         const result = await (
           p.mode === "search" ? builder.search : builder.build
-        )(p, helpers.upstreamFetch);
+        )(p, builderQuota.forAccount(user.id, helpers.upstreamFetch));
         store.event(user.id, "app.generated");
         json(res, 200, result);
         return true;

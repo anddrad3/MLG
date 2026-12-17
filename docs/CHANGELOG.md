@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 2.1.3 · 16/12/2026
+
+- O [criador](APPS.md) mostra a cota restante e a renovação em horário local. Recusas de autenticação, modelo e limites externos devolvem a reserva do MLG. Os contadores antigos são reconciliados uma vez com o histórico completo.
+- Minha IA permite testar o acesso ao modelo Gemini sem gerar conteúdo nem usar pedidos de criação.
+
 ## 2.1.2 · 16/12/2026
 
 - [Minha IA](APPS.md) identifica formatos comuns de chaves mascaradas, credenciais de sessão e chaves de outro provedor antes de salvar ou enviar. O painel inclui acesso direto às chaves da OpenAI Platform.
