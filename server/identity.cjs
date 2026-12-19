@@ -504,6 +504,7 @@ function createIdentity(env, helpers) {
             .prepare("SELECT content,revision FROM vaults WHERE user_id=?")
             .get(user.id);
           json(res, 200, {
+            accountId: user.id,
             envelope: row ? JSON.parse(row.content) : null,
             revision: row?.revision || 0,
           });

@@ -45,6 +45,7 @@
         b.disabled = false;
       }
     };
+    return d;
   }
   function methodPicker(d, profile) {
     const drawing = d.querySelector("[data-pattern]"),

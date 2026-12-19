@@ -191,13 +191,15 @@ function createRecovery(env, store, h) {
       const row = db
         .prepare("SELECT sealed_key FROM recovery_keys WHERE user_id=?")
         .get(user.id);
-      if (!row)
-        fail(
-          409,
-          "Abra o MLG uma vez no navegador onde seus dados já abrem. Depois atualize esta página.",
-        );
+      if (!row) {
+        json(res, 409, {
+          code: "KEY_PENDING",
+          error: "A chave da conta ainda não foi sincronizada.",
+        });
+        return true;
+      }
       json(res, 200, {
-        accountId:user.id,
+        accountId: user.id,
         privateKey: C.unseal(key, row.sealed_key, "recovery:" + user.id),
       });
       return true;
@@ -207,6 +209,8 @@ function createRecovery(env, store, h) {
       const user = requireUser(req);
       if (user.totp_secret && !user.mfa_at)
         fail(403, "Confirme o Authenticator.");
+      if (p.accountId !== undefined && p.accountId !== user.id)
+        fail(403, "A sessão mudou.");
       if (!store.rate("device-sync:" + user.id, 5, 900000))
         fail(429, "Tente novamente mais tarde.");
       // Upgrade only the signed-in account, only once, with proof of possession.

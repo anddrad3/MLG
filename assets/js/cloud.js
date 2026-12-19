@@ -134,10 +134,71 @@
   async function archive(draft) {
     await deviceKey("recovered:" + user.id, { ...draft, at: Date.now() });
   }
+  // An account provisioned without a device has no default PIN or pattern.
+  // Commit both in one revision before binding any of its data to the browser.
+  async function firstAccess(data) {
+    if (!window.MLGQuickAccess && document.readyState !== "complete")
+      await new Promise((resolve) =>
+        document.addEventListener("DOMContentLoaded", resolve, { once: true }),
+      );
+    const account = user,
+      base = revision;
+    return new Promise((resolve, reject) => {
+      const d = MLGQuickAccess.setup(data.profile, pinHash, async (next) => {
+        if (user !== account) throw Error("A sessão mudou. Entre novamente.");
+        const { needsQuickAccess, ...profile } = next;
+        const envelope = await V.encrypt(
+          account.publicKey,
+          { ...data, profile },
+          account.id,
+        );
+        try {
+          const saved = await api("vault", { revision: base, envelope });
+          revision = saved.revision;
+          data.profile = profile;
+          resolve();
+        } catch (error) {
+          if (error.status === 409)
+            throw Error(
+              "A configuração mudou em outro dispositivo. Recarregue para usar a versão salva.",
+            );
+          throw error;
+        }
+      });
+      d.querySelector("h2").textContent = "Primeiro acesso";
+      d.querySelector("p").textContent =
+        "Escolha um PIN e um desenho para desbloquear seus aplicativos. Depois, use qualquer um dos dois.";
+      const exit = d.querySelector("[data-cancel]");
+      exit.textContent = "Sair da conta";
+      d.oncancel = (e) => e.preventDefault();
+      exit.onclick = async () => {
+        if (d.querySelector(".mlg-primary").disabled) return;
+        exit.disabled = true;
+        try {
+          await api("auth/logout", {});
+          user = null;
+          sessionStorage.clear();
+          d.close();
+          reject(Error("Você saiu da conta."));
+          location.href = "/";
+        } catch {
+          exit.disabled = false;
+          d.querySelector("[role=status]").textContent =
+            "Confira a conexão para sair.";
+        }
+      };
+    });
+  }
+  async function readVault() {
+    const result = await api("vault");
+    if (result.accountId && result.accountId !== user.id)
+      throw Object.assign(Error("A sessão mudou."), { status: 401 });
+    return result;
+  }
   async function hydrate(fallback) {
     hydrating = true;
     try {
-      let result = await api("vault");
+      let result = await readVault();
       const id = "pending:" + user.id;
       const pending = await deviceKey(id);
       if (pending) {
@@ -147,7 +208,7 @@
             result = { envelope: pending.envelope, revision: saved.revision };
           } catch (error) {
             if (error.status !== 409) throw error;
-            result = await api("vault");
+            result = await readVault();
           }
         }
         // A lost acknowledgement is common when switching pages. Never replay
@@ -163,6 +224,7 @@
         throw Error(
           "A conta ainda não terminou de salvar os dados. Tente novamente em instantes.",
         );
+      if (data.profile.needsQuickAccess === true) await firstAccess(data);
       conflict = dirty = unsaved = false;
       const p = {
         ...data.profile,
@@ -223,7 +285,7 @@
         revision = result.revision;
       } catch (error) {
         if (error.status !== 409) throw error;
-        const current = await api("vault");
+        const current = await readVault();
         if (!(await matchesRemote(draft, current))) throw error;
         revision = current.revision;
       }
@@ -464,7 +526,7 @@
         body.append(copy);
       }
       if (!conflict) return;
-      const remote = await api("vault");
+      const remote = await readVault();
       for (const source of ["server", "local"]) {
         const button = document.createElement("button");
         button.type = "button";
@@ -599,18 +661,54 @@
   }
   const salt = () =>
     btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
-  const syncHint =
-    "Abra o MLG uma vez no navegador onde seus dados já abrem e entre na sua conta. Depois atualize esta página. Não limpe os dados do navegador original.";
+  // An authenticated session can predate cross-device key enrollment.
+  // Never create a replacement profile or write to the vault in that state.
+  let waiting = false,
+    panel = null,
+    retryTimer,
+    checking = false,
+    delay = 5000;
+  async function matchesAccount(key, account) {
+    if (!key) return false;
+    try {
+      const { x, y } = await crypto.subtle.exportKey("jwk", key);
+      return x === account.publicKey.x && y === account.publicKey.y;
+    } catch {
+      return false;
+    }
+  }
+  async function enrollDevice(account, key) {
+    try {
+      account.recovery = await api("auth/sync-device", {
+        accountId: account.id,
+        privateKey: await V.exportPrivate(key),
+      });
+      clearTimeout(retryTimer);
+    } catch {
+      if (user !== account || privateKey !== key) return;
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => {
+        if (user === account && privateKey === key) enrollDevice(account, key);
+      }, 240000);
+    }
+  }
   async function openAccount(account) {
     user = account;
     privateKey = null;
     let key = await deviceKey(account.id);
-    if (!key) {
-      if (!account.recovery?.assisted) throw Error(syncHint);
-      const remote = await api("auth/device-key");
+    if (!(await matchesAccount(key, account))) {
+      let remote;
+      try {
+        remote = await api("auth/device-key");
+      } catch (error) {
+        if (error.status !== 409) throw error;
+        return false;
+      }
       if (remote.accountId && remote.accountId !== account.id)
-        throw Error("A conta mudou. Reabra o MLG.");
+        throw Object.assign(Error("A sessão mudou."), { status: 401 });
       key = await V.importPrivate(remote.privateKey);
+      if (!(await matchesAccount(key, account)))
+        throw Error("Chave da conta inválida.");
       await deviceKey(account.id, key);
     }
     privateKey = key;
@@ -620,20 +718,86 @@
       privateKey = null;
       throw err;
     }
-    if (!account.recovery?.assisted) {
-      try {
-        account.recovery = await api("auth/sync-device", {
-          privateKey: await V.exportPrivate(key),
-        });
-      } catch {
-        emit(
-          "error",
-          "Sincronização entre dispositivos pendente. Reabra esta página para tentar novamente.",
-        );
+    waiting = false;
+    if (!account.recovery?.assisted) await enrollDevice(account, key);
+    return true;
+  }
+  function scheduleCheck() {
+    clearTimeout(retryTimer);
+    if (!waiting || document.hidden || checking) return;
+    retryTimer = setTimeout(checkAccount, delay);
+    delay = Math.min(60000, delay * 2);
+  }
+  async function checkAccount(event) {
+    if (!waiting || checking || document.hidden) return;
+    checking = true;
+    clearTimeout(retryTimer);
+    const button = panel?.querySelector("[data-check]"),
+      status = panel?.querySelector("[data-error]");
+    if (button) button.disabled = true;
+    if (status) status.textContent = "";
+    try {
+      const current = (await api("auth/session")).user;
+      if (!waiting) return;
+      if (!current || current.id !== user.id)
+        throw Object.assign(Error("A sessão mudou."), { status: 401 });
+      if (current.recovery?.assisted && (await openAccount(current))) {
+        panel?.close();
+        location.reload();
+        return;
       }
+      if (status && event?.type === "click")
+        status.textContent = "A chave ainda não está disponível.";
+    } catch (err) {
+      if (err.status === 401 || err.status === 403) {
+        waiting = false;
+        user = null;
+        panel?.close();
+        location.reload();
+      } else if (status) {
+        status.textContent =
+          "Não foi possível consultar a conta agora. Vamos tentar novamente.";
+      }
+    } finally {
+      checking = false;
+      if (button) button.disabled = false;
+      scheduleCheck();
     }
   }
+  for (const event of ["online", "focus"])
+    window.addEventListener(event, checkAccount);
+  document.addEventListener("visibilitychange", () =>
+    document.hidden ? waiting && clearTimeout(retryTimer) : checkAccount(),
+  );
+  function accountPanel() {
+    if (panel?.open) return panel;
+    waiting = true;
+    scheduleCheck();
+    const d = (panel = modal("Minha conta"));
+    d.querySelector("[data-body]").innerHTML =
+      '<h3></h3><p>Você entrou na conta. Seus dados estão salvos, mas a chave que protege o histórico ainda está só no dispositivo de cadastro.</p><p>Assim que a chave estiver disponível na conta, seus dados vão abrir automaticamente.</p><button type="button" class="mlg-primary" data-check>Verificar agora</button><button type="button" data-signout>Sair da conta</button>';
+    d.querySelector("h3").textContent = "Olá, " + user.name;
+    d.querySelector("[data-check]").onclick = checkAccount;
+    d.querySelector("[data-signout]").onclick = async () => {
+      try {
+        await window.MLGCloud.logout();
+        d.close();
+      } catch {
+        d.querySelector("[data-error]").textContent =
+          "Não foi possível sair. Confira a conexão.";
+      }
+    };
+    d.addEventListener(
+      "close",
+      () => {
+        if (panel === d) panel = null;
+      },
+      { once: true },
+    );
+    return d;
+  }
   function login(initial = "login") {
+    if (waiting) return accountPanel();
     const d = modal("Bem-vindo ao seu MLG."),
       form = d.querySelector("form"),
       body = d.querySelector("[data-body]"),
@@ -877,8 +1041,14 @@
               return;
             }
             pendingMfa = null;
-            await openAccount(result.user);
-            location.reload();
+            form.reset();
+            const opened = await openAccount(result.user);
+            d.close();
+            if (opened) location.reload();
+            else {
+              accountPanel();
+              window.dispatchEvent(new Event("mlg-account-waiting"));
+            }
           } catch (e) {
             error.textContent = e.message;
           } finally {
@@ -1202,9 +1372,12 @@
       enabled = config.accountsEnabled === true;
       if (!enabled) return;
       const result = await api("auth/session");
-      if (result.user) await openAccount(result.user);
+      if (result.user && !(await openAccount(result.user))) accountPanel();
     } catch (e) {
-      emit("error", "Sincronização indisponível. " + e.message);
+      emit(
+        "error",
+        "Não foi possível carregar a conta. Confira a conexão e tente novamente.",
+      );
     }
   })();
   function deleteAccount() {
@@ -1248,6 +1421,9 @@
     get user() {
       return user;
     },
+    get waiting() {
+      return waiting;
+    },
     get hasKey() {
       return !!privateKey;
     },
@@ -1267,6 +1443,9 @@
     async logout() {
       await flush();
       await api("auth/logout", {});
+      clearTimeout(retryTimer);
+      waiting = false;
+      user = privateKey = null;
       sessionStorage.clear();
       location.href = "/";
     },

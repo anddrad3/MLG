@@ -36,6 +36,13 @@ Rode [cloud.test.cjs](../tests/cloud.test.cjs) com SQLite temporário, incluindo
 - Antes de apagar os dados do navegador original, confirme **Sincronização ativa** em Meu perfil → Sincronização e backup e teste um login em outro dispositivo. Sem a chave anterior, senha e banco sozinhos não permitem decifrar um cadastro ainda não atualizado. Não reinicialize o envelope.
 - Valide com [testes do cliente](../tests/cloud.test.cjs) e [testes do servidor](../tests/identity.test.cjs). Use duas instâncias de IndexedDB e sessões separadas.
 
+### Primeiro acesso e troca de dispositivo
+
+- O [fluxo de primeiro acesso](../assets/js/cloud.js) lê o campo cifrado profile.needsQuickAccess. Quando verdadeiro, solicita PIN e desenho com [quick-access.js](../assets/js/quick-access.js) após a senha e o MFA, antes de disponibilizar o perfil. A gravação dos dois métodos e a remoção do campo usam uma única revisão. Não existe PIN padrão. O cadastro pelo site já salva os dois métodos.
+- Em outro aparelho o cliente verifica a chave local contra a pública da sessão. Se faltar ou não corresponder, pede GET /api/auth/device-key e valida a resposta antes de guardar a chave. O accountId do envelope e das gravações identifica mudanças de conta entre abas.
+- O código 409 KEY_PENDING só se aplica a contas anteriores sem chave protegida. A sessão continua ativa com gravações bloqueadas. O painel **Minha conta** consulta a sessão com intervalos progressivos enquanto a página está visível e retoma na reconexão. Quando a chave fica disponível o perfil abre automaticamente. Sessões revogadas ou de outra conta interrompem a espera. Nunca inicialize um perfil vazio para contornar uma chave ausente.
+- Alterar a senha preserva o Authenticator. Não inclua credenciais, dados da conta ou arquivos de manutenção privados no Git.
+
 ## Backup portátil
 
 O arquivo opcional MLG-DATA-1 é gerado no perfil por [backupDialog](../assets/js/cloud.js). A [criptografia](../assets/js/vault-crypto.js) usa AES-256-GCM e PBKDF2-SHA256 com 600 mil iterações, sal e IV aleatórios. A senha do arquivo não é enviada ao servidor e não pode ser recuperada. O backup não é uma credencial.

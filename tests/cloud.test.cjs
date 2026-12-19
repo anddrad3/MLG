@@ -73,6 +73,7 @@ async function fixture(t) {
       "pattern",
       "profile",
       "vault-crypto",
+      "quick-access",
       "cloud",
     ])
       w.eval(fs.readFileSync("assets/js/" + f + ".js", "utf8"));
@@ -305,9 +306,25 @@ test("old device upgrades once, and a clean browser signs in with just email and
   );
   const unlinked = await boot({}, new IDBFactory());
   assert.equal(unlinked.MLGCloud.hasKey, false);
-  assert.match(unlinked.document.body.textContent, /navegador/);
+  assert.equal(unlinked.MLGCloud.waiting, true);
+  assert.equal(unlinked.MLGCloud.user.id, w.MLGCloud.user.id);
+  assert.doesNotMatch(
+    unlinked.document.body.textContent,
+    /navegador original|Abra o MLG|Sincronização indisponível/,
+  );
+  assert.equal(unlinked.document.querySelectorAll("dialog").length, 1);
+  assert.equal(unlinked.document.querySelector("input[type=password]"), null);
+  const before = db.prepare("SELECT revision,content FROM vaults").get();
   const original = await boot();
   assert.equal(original.MLGCloud.user.recovery.assisted, true);
+  await unlinked.document.querySelector("[data-check]").onclick();
+  assert.equal(unlinked.MLGCloud.waiting, false);
+  assert.equal(unlinked.MLGCloud.hasKey, true);
+  assert.equal(unlinked.MLGStorage.getItem("mlg.notes.v1"), "shared note");
+  assert.deepEqual(
+    db.prepare("SELECT revision,content FROM vaults").get(),
+    before,
+  );
   assert.equal(original.MLGStorage.getItem("mlg.notes.v1"), "shared note");
   await original.MLGCloud.api("auth/logout", {});
   const second = await boot({}, new IDBFactory());
@@ -322,6 +339,83 @@ test("old device upgrades once, and a clean browser signs in with just email and
   assert.equal(second.MLGStorage.getItem("mlg.notes.v1"), "shared note");
   assert.equal(second.MLGCloud.user.id, w.MLGCloud.user.id);
 });
+test("pending login is authenticated, stops on session revocation and cannot replace a vault", async (t) => {
+  const { server, boot, w } = await registered(t);
+  const db = server.identity.store.db;
+  const before = db.prepare("SELECT revision,content FROM vaults").get();
+  db.prepare("DELETE FROM recovery_keys WHERE user_id=?").run(
+    w.MLGCloud.user.id,
+  );
+  await w.MLGCloud.api("auth/logout", {});
+  const mobile = await boot({}, new IDBFactory());
+  const form = mobile.MLGCloud.login().querySelector("form");
+  form.elements.email.value = "retry@example.test";
+  form.elements.password.value = "V7!pR9#mK4$zL8";
+  await form.onsubmit({ preventDefault() {} });
+  assert.equal(mobile.MLGCloud.user.id, w.MLGCloud.user.id);
+  assert.equal(mobile.MLGCloud.waiting, true);
+  assert.equal(mobile.document.querySelector("input[type=password]"), null);
+  const panel = mobile.MLGCloud.login();
+  assert.equal(mobile.document.querySelectorAll("dialog").length, 1);
+  await mobile.MLGCloud.save();
+  await w.MLGCloud.api("auth/logout", {});
+  await panel.querySelector("[data-check]").onclick();
+  assert.equal(mobile.MLGCloud.user, null);
+  assert.equal(mobile.MLGCloud.hasKey, false);
+  assert.equal(mobile.MLGCloud.waiting, false);
+  assert.deepEqual(
+    db.prepare("SELECT revision,content FROM vaults").get(),
+    before,
+  );
+});
+
+test("first sign-in sets both unlock methods once and restores them on another device", async (t) => {
+  const { server, boot, w } = await registered(t);
+  const db = server.identity.store.db;
+  const { id, publicKey } = w.MLGCloud.user;
+  const initial = await w.MLGVaultCrypto.encrypt(
+    publicKey,
+    {
+      profile: { name: "Demo", salt: "test", needsQuickAccess: true },
+      storage: {},
+    },
+    id,
+  );
+  db.prepare("UPDATE vaults SET content=? WHERE user_id=?").run(
+    JSON.stringify(initial),
+    id,
+  );
+  await w.MLGCloud.api("auth/logout", {});
+  const mobile = await boot({}, new IDBFactory());
+  const form = mobile.MLGCloud.login().querySelector("form");
+  form.elements.email.value = "retry@example.test";
+  form.elements.password.value = "V7!pR9#mK4$zL8";
+  const login = form.onsubmit({ preventDefault() {} });
+  for (
+    let i = 0;
+    i < 200 && !mobile.document.querySelector(".mlg-pin-dialog");
+    i++
+  )
+    await new Promise((r) => setTimeout(r, 20));
+  const first = mobile.document.querySelector(".mlg-pin-dialog form");
+  assert.ok(first);
+  first.elements.pin.value = first.elements.confirm.value = "4829";
+  for (const sel of ["[data-pattern]", "[data-repeat]"])
+    for (const n of [1, 2, 5, 9])
+      first.querySelector(sel + ' [data-point="' + n + '"]').click();
+  await first.onsubmit({ preventDefault() {} });
+  await login;
+  const p = JSON.parse(mobile.localStorage.getItem("mlg.accounts.v2"))
+    .profiles[0];
+  assert.ok(p.pinHash && p.patternHash && !p.needsQuickAccess);
+  const fresh = await boot({}, new IDBFactory());
+  assert.equal(fresh.document.querySelector("dialog"), null);
+  assert.deepEqual(
+    JSON.parse(fresh.localStorage.getItem("mlg.accounts.v2")).profiles[0],
+    p,
+  );
+});
+
 test("optional encrypted profile backup restores to a fresh account after deletion without keys or identity", async (t) => {
   const { boot, w } = await registered(t);
   const old = w.MLGCloud.user.id;

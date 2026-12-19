@@ -219,6 +219,7 @@ test("registration commits data and protected key together, stale tabs cannot wr
   assert.equal(signup.data.user.recovery.assisted, true);
   const initial = (await call("vault", undefined, signup.cookie)).data;
   assert.equal(initial.revision, 1);
+  assert.equal(initial.accountId, id);
   assert.deepEqual(await V.decrypt(pair.privateKey, initial.envelope, id), {
     profile: { name: "Teste" }, storage: {},
   });
@@ -248,6 +249,11 @@ test("legacy key synchronization requires an active session, matching key, MFA, 
   const sync = (cookie, data = payload) =>
     call("auth/sync-device", data, cookie);
   assert.equal((await sync("")).status, 401);
+  const pending = await call("auth/device-key", undefined, a.cookie);
+  assert.equal(pending.status, 409);
+  assert.equal(pending.data.code, "KEY_PENDING");
+  assert.equal(pending.data.privateKey, undefined);
+  assert.equal((await sync(a.cookie, {...payload, accountId:b.id})).status, 403);
   assert.equal(
     (
       await sync(a.cookie, {

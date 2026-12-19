@@ -134,6 +134,14 @@
       if(profile&&isUnlocked()){enter();if(finance){invalidate();await pinDialog('Acessar Financeiro');}}
       else {guestMode=true;store?.bind('__guest__');document.documentElement.classList.remove('mlg-boot','mlg-locked');document.body.classList.add('mlg-guest');}
       const login=document.createElement('button');login.type='button';login.className='mlg-login-entry';login.textContent=guestMode?'Entrar / Registre-se':'Meu perfil';login.onclick=()=>guestMode?passwordDialog('Entrar no MLG',true):MLGAccount.openSettings();document.body.append(login);
+      function showSignedIn(){
+        if(!guestMode||!window.MLGCloud?.waiting)return;
+        visitor.name=MLGCloud.user.name;visitor.bio='Minha conta';
+        login.textContent='Minha conta';
+        window.dispatchEvent(new CustomEvent('mlg-profile-change',{detail:visitor}));
+      }
+      window.addEventListener('mlg-account-waiting',showSignedIn);
+      showSignedIn();
       started=true;resolve(profile);
     }
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();

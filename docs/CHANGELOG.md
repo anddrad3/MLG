@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 2.1.6 · 19/12/2026
+
+- [Login em outro dispositivo](AUTH.md#primeiro-acesso-e-troca-de-dispositivo) com validação da chave da sessão e abertura automática quando a sincronização termina. Removidos os avisos duplicados que pediam atualização manual.
+- Perfis criados sem acesso rápido solicitam PIN e desenho uma única vez após a autenticação. Ambos ficam no cofre cifrado da conta.
+- Testes de acesso em navegador limpo, preservação da revisão, sessão revogada e isolamento entre contas.
+
 ## 2.1.5 · 17/12/2026
 
 - [Acesso entre dispositivos](AUTH.md#dispositivos) com senha e MFA quando ativado. Cadastro e login deixam de oferecer kits. A conta anterior sincroniza a chave ao abrir no navegador original.
